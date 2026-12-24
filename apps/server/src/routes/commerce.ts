@@ -1,7 +1,9 @@
 import { CommerceError, type CommerceService } from "@twiggy/core";
 import {
   AddToCartRequestSchema,
+  MenuQuerySchema,
   PlaceOrderRequestSchema,
+  PreviewOrderRequestSchema,
   SearchQuerySchema,
 } from "@twiggy/shared";
 import { Hono, type Context } from "hono";
@@ -40,6 +42,22 @@ function parseOptionalBool(raw: string | undefined): boolean | undefined {
   return undefined;
 }
 
+function parseExcludeAllergensQuery(
+  values: string[] | undefined,
+): string[] | undefined {
+  if (!values || values.length === 0) return undefined;
+  const items: string[] = [];
+  for (const val of values) {
+    for (const part of val.split(",")) {
+      const trimmed = part.trim();
+      if (trimmed.length > 0) {
+        items.push(trimmed);
+      }
+    }
+  }
+  return items.length > 0 ? items : undefined;
+}
+
 export function createCommerceRoutes(
   getDb: () => pg.Pool,
   getCommerce: () => CommerceService,
@@ -57,7 +75,11 @@ export function createCommerceRoutes(
   restaurants.get("/", async (c) => {
     const rawVeg = c.req.query("veg");
     const parsedVeg = parseOptionalBool(rawVeg);
-    if (rawVeg !== undefined && rawVeg.trim() !== "" && parsedVeg === undefined) {
+    if (
+      rawVeg !== undefined &&
+      rawVeg.trim() !== "" &&
+      parsedVeg === undefined
+    ) {
       return c.json(
         {
           error: "VALIDATION_ERROR",
@@ -79,6 +101,9 @@ export function createCommerceRoutes(
       spice_level: parseOptionalNumber(c.req.query("spice_level")),
       min_spice: parseOptionalNumber(c.req.query("min_spice")),
       max_spice: parseOptionalNumber(c.req.query("max_spice")),
+      exclude_allergens: parseExcludeAllergensQuery(
+        c.req.queries("exclude_allergens"),
+      ),
     });
     if (!parsed.success) return formatZodError(c, parsed.error);
 
@@ -94,10 +119,18 @@ export function createCommerceRoutes(
   });
 
   restaurants.get("/:id/menu", async (c) => {
+    const parsed = MenuQuerySchema.safeParse({
+      exclude_allergens: parseExcludeAllergensQuery(
+        c.req.queries("exclude_allergens"),
+      ),
+    });
+    if (!parsed.success) return formatZodError(c, parsed.error);
+
     try {
       const menu = await getCommerce().getMenu(
         c.get("userId"),
         c.req.param("id"),
+        parsed.data,
       );
       return c.json(menu);
     } catch (err) {
@@ -119,6 +152,7 @@ export function createCommerceRoutes(
   });
 
   // Sets the dish quantity (whole number 0..50; 0 removes). Does NOT increment.
+  // Removing items or emptying the cart preserves cart excluded_allergens.
   cart.post("/items", async (c) => {
     const parsedBody = await parseJsonBody(c);
     if (!parsedBody.ok) return parsedBody.response;
@@ -151,8 +185,33 @@ export function createCommerceRoutes(
   orders.use("*", auth);
 
   orders.post("/preview", async (c) => {
+    let rawBody: unknown = {};
+    const contentLength = c.req.header("content-length");
+    if (contentLength !== "0") {
+      const text = await c.req.text();
+      if (text.trim().length > 0) {
+        try {
+          rawBody = JSON.parse(text);
+        } catch {
+          return c.json(
+            {
+              error: "INVALID_JSON",
+              message: "Request body must be valid JSON.",
+            },
+            400,
+          );
+        }
+      }
+    }
+
+    const parsed = PreviewOrderRequestSchema.safeParse(rawBody);
+    if (!parsed.success) return formatZodError(c, parsed.error);
+
     try {
-      const preview = await getCommerce().previewOrder(c.get("userId"));
+      const preview = await getCommerce().previewOrder(
+        c.get("userId"),
+        parsed.data,
+      );
       return c.json(preview);
     } catch (err) {
       return handleCommerceError(c, err);

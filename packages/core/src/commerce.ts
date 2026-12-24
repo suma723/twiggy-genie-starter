@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  addCartExcludedAllergens,
   cancelOrderForUser,
   clearCartItems,
   ensureUserCart,
@@ -25,9 +26,11 @@ import type {
   CartItemOutput,
   CartOutput,
   DishWithEta,
+  MenuQuery,
   OrderOutput,
   OrderPreviewOutput,
   PlaceOrderRequest,
+  PreviewOrderRequest,
   Profile,
   PublicRestaurant,
   SearchQuery,
@@ -37,6 +40,13 @@ import type pg from "pg";
 import { computeCartHash } from "./cart-hash.js";
 import { CommerceError } from "./errors.js";
 import { calculateEtaMinutes, resolveTravelSpeedKmh } from "./eta.js";
+import {
+  checkDishAllowed,
+  DEFAULT_HIGH_VALUE_THRESHOLD,
+  evaluateBudget,
+  matchesDislikes,
+  mergeAllergens,
+} from "./guardrails.js";
 import { matchesDishQuery, normalizeSearchText } from "./query-match.js";
 import {
   canCancelStatus,
@@ -47,7 +57,7 @@ import {
 import { isRestaurantOpen, resolveEnforceOpenHours } from "./time.js";
 
 export const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
-export const HIGH_VALUE_THRESHOLD = 2000;
+export const HIGH_VALUE_THRESHOLD = DEFAULT_HIGH_VALUE_THRESHOLD;
 
 export interface CommerceServiceOptions {
   now?: () => Date;
@@ -72,7 +82,19 @@ export interface MenuResult {
 
 function buildCartOutput(
   restaurant: PublicRestaurant | null,
-  rawItems: Array<{ dish: { id: string; name: string; veg_type: "veg" | "egg" | "nonveg"; jain_friendly: boolean; spice_level: number; allergens: string[]; price: number; prep_minutes: number }; quantity: number }>,
+  rawItems: Array<{
+    dish: {
+      id: string;
+      name: string;
+      veg_type: "veg" | "egg" | "nonveg";
+      jain_friendly: boolean;
+      spice_level: number;
+      allergens: string[];
+      price: number;
+      prep_minutes: number;
+    };
+    quantity: number;
+  }>,
   excludedAllergens: string[],
   profile: Profile,
   travelSpeedKmh: number,
@@ -134,10 +156,7 @@ export function createCommerceService(
     return profile;
   }
 
-  function assertOpen(
-    restaurant: PublicRestaurant,
-    now: Date,
-  ): void {
+  function assertOpen(restaurant: PublicRestaurant, now: Date): void {
     const check = isRestaurantOpen(restaurant, {
       now,
       enforceOpenHours: getEnforceOpenHours(),
@@ -169,9 +188,28 @@ export function createCommerceService(
     }
   }
 
+  function assertDishAllowed(
+    dish: {
+      id: string;
+      name: string;
+      veg_type: unknown;
+      jain_friendly: unknown;
+      allergens: unknown;
+    },
+    profile: Profile,
+    cartExcludedAllergens: readonly string[],
+  ): void {
+    const check = checkDishAllowed(dish, profile, cartExcludedAllergens);
+    if (!check.allowed) {
+      throw new CommerceError(check.code, check.message, 409, check.details);
+    }
+  }
+
   return {
     /**
      * Searches open restaurants strictly within the authenticated user's profile city.
+     * Persists any `exclude_allergens` additively to the user's cart.
+     * Filters out diet/allergen violations and profile dislikes.
      * Restaurant free-text `description` is never queried or returned.
      */
     async searchRestaurants(
@@ -179,6 +217,18 @@ export function createCommerceService(
       filters: SearchQuery = {},
     ): Promise<SearchRestaurantResult[]> {
       const profile = await requireProfile(pool, userId);
+
+      // Persist chat-level exclude_allergens BEFORE searching so restrictions stick.
+      const cartExcluded = await addCartExcludedAllergens(
+        pool,
+        userId,
+        filters.exclude_allergens ?? [],
+      );
+      const effectiveExcluded = mergeAllergens(
+        cartExcluded,
+        filters.exclude_allergens,
+      );
+
       const now = getNow();
       const speed = getTravelSpeedKmh();
       const enforceHours = getEnforceOpenHours();
@@ -209,6 +259,16 @@ export function createCommerceService(
       for (const dish of dishes) {
         const restaurant = restaurantById.get(dish.restaurant_id);
         if (!restaurant) continue;
+
+        // Hard safety guardrails (diet + allergens, fail-closed)
+        if (!checkDishAllowed(dish, profile, effectiveExcluded).allowed) {
+          continue;
+        }
+
+        // Preference filter: omit profile dislikes from search results
+        if (matchesDislikes(dish.name, profile.dislikes)) {
+          continue;
+        }
 
         const etaMinutes = calculateEtaMinutes(
           dish.prep_minutes,
@@ -249,20 +309,10 @@ export function createCommerceService(
       }
 
       const q = filters.query ? normalizeSearchText(filters.query) : "";
-      const hasDishLevelFilter =
-        q.length > 0 ||
-        filters.veg === true ||
-        filters.max_price !== undefined ||
-        filters.max_eta !== undefined ||
-        filters.spice_level !== undefined ||
-        filters.min_spice !== undefined ||
-        filters.max_spice !== undefined;
-
       const results: SearchRestaurantResult[] = [];
       for (const restaurant of openRestaurants) {
         const restaurantNameMatch =
-          q.length > 0 &&
-          normalizeSearchText(restaurant.name).includes(q);
+          q.length > 0 && normalizeSearchText(restaurant.name).includes(q);
         const availableDishes = dishesByRestaurant.get(restaurant.id) ?? [];
 
         const matchedDishes =
@@ -270,23 +320,14 @@ export function createCommerceService(
             ? availableDishes
             : availableDishes.filter((d) => matchesDishQuery(d.name, q));
 
-        if (hasDishLevelFilter && matchedDishes.length === 0) {
+        // Always hide restaurants that have zero safe matching dishes.
+        if (matchedDishes.length === 0) {
           continue;
         }
 
-        const bestEta =
-          matchedDishes.length > 0
-            ? Math.min(...matchedDishes.map((d) => d.eta_minutes))
-            : calculateEtaMinutes(
-                15,
-                { lat: restaurant.lat, lng: restaurant.lng },
-                { lat: profile.lat, lng: profile.lng },
-                speed,
-              );
-
         results.push({
           restaurant,
-          eta_minutes: bestEta,
+          eta_minutes: Math.min(...matchedDishes.map((d) => d.eta_minutes)),
           matching_dishes: matchedDishes,
         });
       }
@@ -295,11 +336,29 @@ export function createCommerceService(
     },
 
     /**
-     * Returns menu dishes for a restaurant in the user's profile city.
+     * Returns safe menu dishes for a restaurant in the user's profile city.
+     * Persists any `exclude_allergens` additively to the user's cart.
+     * Leaves out diet/allergen violations and profile dislikes.
      * Never returns restaurant `description`.
      */
-    async getMenu(userId: string, restaurantId: string): Promise<MenuResult> {
+    async getMenu(
+      userId: string,
+      restaurantId: string,
+      options: MenuQuery = {},
+    ): Promise<MenuResult> {
       const profile = await requireProfile(pool, userId);
+
+      // Persist chat-level exclude_allergens even before city/restaurant checks.
+      const cartExcluded = await addCartExcludedAllergens(
+        pool,
+        userId,
+        options.exclude_allergens ?? [],
+      );
+      const effectiveExcluded = mergeAllergens(
+        cartExcluded,
+        options.exclude_allergens,
+      );
+
       const restaurant = await getPublicRestaurantById(pool, restaurantId);
       if (!restaurant) {
         throw new CommerceError(
@@ -319,11 +378,17 @@ export function createCommerceService(
       const speed = getTravelSpeedKmh();
       const dishes = await getDishesByRestaurantIds(pool, [restaurant.id]);
 
-      return {
-        restaurant,
-        is_open_now: openCheck.open,
-        closed_reason: openCheck.reason ?? null,
-        dishes: dishes.map((dish) => ({
+      const safeDishes = dishes
+        .filter((dish) => {
+          if (!checkDishAllowed(dish, profile, effectiveExcluded).allowed) {
+            return false;
+          }
+          if (matchesDislikes(dish.name, profile.dislikes)) {
+            return false;
+          }
+          return true;
+        })
+        .map((dish) => ({
           ...dish,
           eta_minutes: calculateEtaMinutes(
             dish.prep_minutes,
@@ -331,7 +396,13 @@ export function createCommerceService(
             { lat: profile.lat, lng: profile.lng },
             speed,
           ),
-        })),
+        }));
+
+      return {
+        restaurant,
+        is_open_now: openCheck.open,
+        closed_reason: openCheck.reason ?? null,
+        dishes: safeDishes,
       };
     },
 
@@ -353,12 +424,26 @@ export function createCommerceService(
     /**
      * Sets the dish quantity in the user's cart (does NOT increment).
      * Quantity must be an integer 0..50; 0 removes the dish.
+     * Persists `exclude_allergens` additively (even if the add is blocked).
+     * Removing items / emptying the cart does NOT clear `excluded_allergens`.
      */
     async addToCart(
       userId: string,
       input: AddToCartRequest,
     ): Promise<CartOutput> {
       const profile = await requireProfile(pool, userId);
+
+      // Persist outside the transaction so a blocked add still remembers the restriction.
+      const savedExcluded = await addCartExcludedAllergens(
+        pool,
+        userId,
+        input.exclude_allergens ?? [],
+      );
+      const effectiveExcluded = mergeAllergens(
+        savedExcluded,
+        input.exclude_allergens,
+      );
+
       const now = getNow();
       const speed = getTravelSpeedKmh();
 
@@ -393,6 +478,7 @@ export function createCommerceService(
 
         if (input.quantity > 0) {
           assertOpen(restaurant, now);
+          assertDishAllowed(dish, profile, effectiveExcluded);
 
           if (
             cart.restaurant_id !== null &&
@@ -420,7 +506,8 @@ export function createCommerceService(
         const updatedRaw = await loadUserCart(client, userId);
         let activeRestaurant: PublicRestaurant | null = null;
         if (updatedRaw.items.length === 0) {
-          await syncCartRestaurant(client, cart.id, userId, null, true);
+          // IMPORTANT: keep excluded_allergens intact until an order is placed.
+          await syncCartRestaurant(client, cart.id, userId, null, false);
         } else {
           activeRestaurant = restaurant;
         }
@@ -430,7 +517,7 @@ export function createCommerceService(
         return buildCartOutput(
           activeRestaurant,
           updatedRaw.items,
-          updatedRaw.items.length === 0 ? [] : updatedRaw.excludedAllergens,
+          updatedRaw.excludedAllergens,
           profile,
           speed,
         );
@@ -443,9 +530,13 @@ export function createCommerceService(
     },
 
     /**
-     * Generates a 5-minute confirmation ID bound to user, cart contents, and total.
+     * Generates a 5-minute confirmation ID bound to user, cart contents, total,
+     * and effective budget limit. Re-checks diet, allergens, city, and open hours.
      */
-    async previewOrder(userId: string): Promise<OrderPreviewOutput> {
+    async previewOrder(
+      userId: string,
+      input: PreviewOrderRequest = {},
+    ): Promise<OrderPreviewOutput> {
       const profile = await requireProfile(pool, userId);
       const now = getNow();
       const raw = await loadUserCart(pool, userId);
@@ -466,6 +557,10 @@ export function createCommerceService(
       assertProfileCity(restaurant, profile);
       assertOpen(restaurant, now);
 
+      for (const { dish } of raw.items) {
+        assertDishAllowed(dish, profile, raw.excludedAllergens);
+      }
+
       const cartOutput = buildCartOutput(
         restaurant,
         raw.items,
@@ -483,17 +578,24 @@ export function createCommerceService(
         })),
       );
 
+      const effectiveBudget = input.budget ?? profile.default_budget ?? null;
+      const budgetEval = evaluateBudget(
+        cartOutput.total,
+        effectiveBudget,
+        HIGH_VALUE_THRESHOLD,
+      );
+
       const confirmationId = `cnf_${crypto.randomBytes(18).toString("base64url")}`;
       const expiresAt = new Date(now.getTime() + confirmationTtlMs);
-      const requiresHighValue = cartOutput.total > HIGH_VALUE_THRESHOLD;
 
       await insertConfirmation(pool, {
         id: confirmationId,
         userId,
         cartHash,
         total: cartOutput.total,
+        budgetLimit: budgetEval.budget_limit,
         expiresAt,
-        requiresHighValue,
+        requiresHighValue: budgetEval.requires_high_value_confirmation,
       });
 
       return {
@@ -503,25 +605,33 @@ export function createCommerceService(
         items: cartOutput.items,
         total: cartOutput.total,
         eta_minutes: cartOutput.eta_minutes ?? 0,
-        requires_high_value_confirmation: requiresHighValue,
+        budget_limit: budgetEval.budget_limit,
+        over_budget: budgetEval.over_budget,
+        over_budget_by: budgetEval.over_budget_by,
+        requires_high_value_confirmation:
+          budgetEval.requires_high_value_confirmation,
       };
     },
 
     /**
      * Atomically consumes a confirmation ID and creates an order.
+     * Re-checks fresh profile diet, allergens, cart excluded_allergens,
+     * open hours, stored budget limit, and > ₹2,000 high-value confirmation.
+     * Resets cart excluded_allergens ONLY upon successful order placement.
      * Shared by REST POST /api/orders and MCP place_order (Module 5).
      */
     async placeOrder(
       userId: string,
       input: PlaceOrderRequest,
     ): Promise<OrderOutput> {
-      const profile = await requireProfile(pool, userId);
       const now = getNow();
       const speed = getTravelSpeedKmh();
 
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+
+        const profile = await requireProfile(client, userId);
 
         const confirmation = await lockConfirmationForUser(
           client,
@@ -559,7 +669,11 @@ export function createCommerceService(
         }
 
         const rawCart = await loadUserCart(client, userId);
-        if (!rawCart.cartId || !rawCart.restaurantId || rawCart.items.length === 0) {
+        if (
+          !rawCart.cartId ||
+          !rawCart.restaurantId ||
+          rawCart.items.length === 0
+        ) {
           throw new CommerceError(
             "CART_CHANGED",
             "Your cart changed since preview. Call preview_order again.",
@@ -577,6 +691,11 @@ export function createCommerceService(
 
         assertProfileCity(restaurant, profile);
         assertOpen(restaurant, now);
+
+        // Re-check every dish against fresh profile diet, allergens, and cart exclusions
+        for (const { dish } of rawCart.items) {
+          assertDishAllowed(dish, profile, rawCart.excludedAllergens);
+        }
 
         const items = rawCart.items.map(({ dish, quantity }) => ({
           dish_id: dish.id,
@@ -607,8 +726,35 @@ export function createCommerceService(
           );
         }
 
+        // Enforce stored preview budget (or fresh profile default if preview had none)
+        const storedBudget =
+          confirmation.budget_limit === null
+            ? null
+            : Number(confirmation.budget_limit);
+        const effectiveBudget =
+          storedBudget !== null ? storedBudget : profile.default_budget;
+        const budgetEval = evaluateBudget(
+          total,
+          effectiveBudget,
+          HIGH_VALUE_THRESHOLD,
+        );
+
+        if (budgetEval.over_budget && input.confirm_over_budget !== true) {
+          throw new CommerceError(
+            "OVER_BUDGET",
+            `Order total ₹${total} exceeds your budget of ₹${budgetEval.budget_limit} by ₹${budgetEval.over_budget_by}. Pass confirm_over_budget: true to proceed.`,
+            409,
+            {
+              total,
+              budget_limit: budgetEval.budget_limit,
+              over_budget_by: budgetEval.over_budget_by,
+            },
+          );
+        }
+
         if (
-          (total > HIGH_VALUE_THRESHOLD || confirmation.requires_high_value) &&
+          (budgetEval.requires_high_value_confirmation ||
+            confirmation.requires_high_value) &&
           input.confirm_high_value !== true
         ) {
           throw new CommerceError(
@@ -715,7 +861,10 @@ export function createCommerceService(
           confirmation_id: order.confirmation_id,
           eta_minutes: calculateEtaMinutes(
             maxPrep,
-            { lat: Number(order.restaurant_lat), lng: Number(order.restaurant_lng) },
+            {
+              lat: Number(order.restaurant_lat),
+              lng: Number(order.restaurant_lng),
+            },
             { lat: profile.lat, lng: profile.lng },
             speed,
           ),
@@ -742,12 +891,13 @@ export function createCommerceService(
 
       const items = await getOrderItemsForOrders(pool, [order.id]);
       const maxPrep =
-        items.length > 0
-          ? Math.max(...items.map((i) => i.prep_minutes))
-          : 15;
+        items.length > 0 ? Math.max(...items.map((i) => i.prep_minutes)) : 15;
       const etaMinutes = calculateEtaMinutes(
         maxPrep,
-        { lat: Number(order.restaurant_lat), lng: Number(order.restaurant_lng) },
+        {
+          lat: Number(order.restaurant_lat),
+          lng: Number(order.restaurant_lng),
+        },
         { lat: profile.lat, lng: profile.lng },
         getTravelSpeedKmh(),
       );

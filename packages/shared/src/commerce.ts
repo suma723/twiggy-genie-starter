@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  NormalizedAllergenListSchema,
+  PositiveBudgetSchema,
+} from "./auth.js";
 import { CitySchema, CuisineSchema, VegTypeSchema } from "./dataset.js";
 
 export const OrderStatusSchema = z.enum([
@@ -15,6 +19,9 @@ export const CommerceErrorCodeSchema = z.enum([
   "NOT_FOUND",
   "WRONG_CITY",
   "RESTAURANT_CLOSED",
+  "ALLERGEN_BLOCKED",
+  "DIET_BLOCKED",
+  "OVER_BUDGET",
   "CART_EMPTY",
   "CART_DIFFERENT_RESTAURANT",
   "CONFIRMATION_INVALID",
@@ -73,8 +80,18 @@ export const SearchQuerySchema = z.object({
   spice_level: z.number().finite().int().min(0).max(5).optional(),
   min_spice: z.number().finite().int().min(0).max(5).optional(),
   max_spice: z.number().finite().int().min(0).max(5).optional(),
+  /**
+   * Additional allergen restrictions stated in chat.
+   * Saved additively to the user's cart; unknown allergens are rejected with 400.
+   */
+  exclude_allergens: NormalizedAllergenListSchema.optional(),
 });
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;
+
+export const MenuQuerySchema = z.object({
+  exclude_allergens: NormalizedAllergenListSchema.optional(),
+});
+export type MenuQuery = z.infer<typeof MenuQuerySchema>;
 
 /**
  * Sets the dish quantity in the user's active cart (does NOT increment).
@@ -94,12 +111,27 @@ export const AddToCartRequestSchema = z.object({
    * Sets the dish quantity (0 removes it). Does NOT add to the existing count.
    */
   quantity: QuantitySchema,
+  /**
+   * Additional allergen restrictions stated in chat.
+   * Saved additively to the user's cart; cannot remove existing restrictions.
+   */
+  exclude_allergens: NormalizedAllergenListSchema.optional(),
 });
 export type AddToCartRequest = z.infer<typeof AddToCartRequestSchema>;
+
+export const PreviewOrderRequestSchema = z.object({
+  /**
+   * Optional request-level budget override (whole rupees > 0).
+   * Stored on the confirmation record and enforced at place_order.
+   */
+  budget: PositiveBudgetSchema.optional(),
+});
+export type PreviewOrderRequest = z.infer<typeof PreviewOrderRequestSchema>;
 
 export const PlaceOrderRequestSchema = z.object({
   confirmation_id: z.string().trim().min(1, "confirmation_id is required."),
   confirm_high_value: z.boolean().optional().default(false),
+  confirm_over_budget: z.boolean().optional().default(false),
 });
 export type PlaceOrderRequest = z.infer<typeof PlaceOrderRequestSchema>;
 
@@ -131,6 +163,9 @@ export interface OrderPreviewOutput {
   items: CartItemOutput[];
   total: number;
   eta_minutes: number;
+  budget_limit: number | null;
+  over_budget: boolean;
+  over_budget_by: number | null;
   requires_high_value_confirmation: boolean;
 }
 

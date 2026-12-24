@@ -267,12 +267,45 @@ export async function syncCartRestaurant(
   }
 }
 
+export async function addCartExcludedAllergens(
+  db: DbQueryable,
+  userId: string,
+  allergensToAdd: Allergen[],
+): Promise<Allergen[]> {
+  if (allergensToAdd.length === 0) {
+    const existing = await db.query<{ excluded_allergens: Allergen[] }>(
+      `SELECT excluded_allergens FROM carts WHERE user_id = $1`,
+      [userId],
+    );
+    return existing.rows[0]?.excluded_allergens ?? [];
+  }
+
+  await db.query(
+    `INSERT INTO carts (user_id, excluded_allergens)
+     VALUES ($1, $2::text[])
+     ON CONFLICT (user_id) DO UPDATE SET
+       excluded_allergens = (
+         SELECT COALESCE(array_agg(DISTINCT a ORDER BY a), '{}')
+         FROM unnest(carts.excluded_allergens || EXCLUDED.excluded_allergens) AS a
+       ),
+       updated_at = now()`,
+    [userId, allergensToAdd],
+  );
+
+  const res = await db.query<{ excluded_allergens: Allergen[] }>(
+    `SELECT excluded_allergens FROM carts WHERE user_id = $1`,
+    [userId],
+  );
+  return res.rows[0]?.excluded_allergens ?? [];
+}
+
 export async function clearCartItems(
   db: DbQueryable,
   cartId: string,
   userId: string,
 ): Promise<void> {
   await db.query(`DELETE FROM cart_items WHERE cart_id = $1`, [cartId]);
+  // Reset session-level excluded_allergens ONLY after an order is placed.
   await syncCartRestaurant(db, cartId, userId, null, true);
 }
 
@@ -281,6 +314,7 @@ export interface ConfirmationRow {
   user_id: string;
   cart_hash: string;
   total: number;
+  budget_limit: number | null;
   expires_at: Date;
   used_at: Date | null;
   requires_high_value: boolean;
@@ -293,18 +327,20 @@ export async function insertConfirmation(
     userId: string;
     cartHash: string;
     total: number;
+    budgetLimit: number | null;
     expiresAt: Date;
     requiresHighValue: boolean;
   },
 ): Promise<void> {
   await db.query(
-    `INSERT INTO confirmations (id, user_id, cart_hash, total, expires_at, requires_high_value)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
+    `INSERT INTO confirmations (id, user_id, cart_hash, total, budget_limit, expires_at, requires_high_value)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [
       input.id,
       input.userId,
       input.cartHash,
       input.total,
+      input.budgetLimit,
       input.expiresAt,
       input.requiresHighValue,
     ],
@@ -317,7 +353,7 @@ export async function lockConfirmationForUser(
   userId: string,
 ): Promise<ConfirmationRow | null> {
   const res = await db.query<ConfirmationRow>(
-    `SELECT id, user_id, cart_hash, total, expires_at, used_at, requires_high_value
+    `SELECT id, user_id, cart_hash, total, budget_limit, expires_at, used_at, requires_high_value
      FROM confirmations
      WHERE id = $1 AND user_id = $2
      FOR UPDATE`,
