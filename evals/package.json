@@ -1,0 +1,11 @@
+{
+  "name": "@twiggy/evals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "echo \"Evals runner added in Module 8\"",
+    "typecheck": "echo \"No TypeScript files in @twiggy/evals yet\"",
+    "test": "echo \"No tests in @twiggy/evals yet\""
+  }
+}
