@@ -311,8 +311,11 @@ export function createCommerceService(
       const q = filters.query ? normalizeSearchText(filters.query) : "";
       const results: SearchRestaurantResult[] = [];
       for (const restaurant of openRestaurants) {
+        const restaurantName = normalizeSearchText(restaurant.name);
         const restaurantNameMatch =
-          q.length > 0 && normalizeSearchText(restaurant.name).includes(q);
+          q.length > 0 &&
+          restaurantName.includes(q) &&
+          (restaurantName === q || !matchesDislikes(q, profile.dislikes));
         const availableDishes = dishesByRestaurant.get(restaurant.id) ?? [];
 
         const matchedDishes =

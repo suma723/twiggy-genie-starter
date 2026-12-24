@@ -166,6 +166,17 @@ export function checkDishAllowed(
   const dietResult = checkDiet(dish, profile.diet);
   if (!dietResult.allowed) return dietResult;
 
+  for (const raw of [...(profile.allergens ?? []), ...extraExcludedAllergens]) {
+    if (typeof raw !== "string" || !KNOWN_ALLERGENS.has(raw)) {
+      return {
+        allowed: false,
+        code: "ALLERGEN_BLOCKED",
+        message: `Dish ${dish.id} (${dish.name}) is blocked because restriction "${String(raw)}" is unrecognized.`,
+        details: { dish_id: dish.id, reason: "UNKNOWN_RESTRICTION" },
+      };
+    }
+  }
+
   const activeAllergens = mergeAllergens(
     profile.allergens,
     extraExcludedAllergens,

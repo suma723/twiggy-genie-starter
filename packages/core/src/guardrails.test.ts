@@ -113,6 +113,10 @@ describe("guardrails: allergen checks (fail-closed & additive)", () => {
     expect(checkDishAllowed(vegNonJain, profile, ["peanut"]).allowed).toBe(
       false,
     );
+    // Fail closed if an unrecognized restriction ever bypasses API validation
+    expect(checkDishAllowed(vegJainSafe, profile, ["sesame"]).allowed).toBe(
+      false,
+    );
   });
 });
 
