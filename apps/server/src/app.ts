@@ -35,6 +35,16 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const getDb = () => options.pool ?? getPool();
   const getCommerce = () => createCommerceService(getDb(), options.commerce);
 
+  app.get("/", (c) => {
+    return c.json({
+      message: "Twiggy Genie API is running",
+      endpoints: {
+        health: "/health",
+        mcp: "/mcp",
+      },
+    });
+  });
+
   app.get("/health", async (c) => {
     try {
       const result = await getDb().query<{

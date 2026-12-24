@@ -23,6 +23,24 @@ describe("GET /health", () => {
     await closeTestPool();
   });
 
+  it("serves root status message listing /health and /mcp", async () => {
+    const app = createApp({ pool: getTestPool() });
+    const res = await app.request("/");
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as {
+      message: string;
+      endpoints: { health: string; mcp: string };
+    };
+    expect(body).toEqual({
+      message: "Twiggy Genie API is running",
+      endpoints: {
+        health: "/health",
+        mcp: "/mcp",
+      },
+    });
+  });
+
   it("reports database connectivity and seeded dataset counts", async () => {
     const app = createApp({ pool: getTestPool() });
     const res = await app.request("/health");

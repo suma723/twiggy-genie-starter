@@ -32,8 +32,8 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
   - All 10 test files / 44 tests passing against `TEST_DATABASE_URL`; `pnpm.cmd build`, `pnpm.cmd typecheck`, and `pnpm.cmd --filter @twiggy/server start` verified.
 
 ### What is left
-- Deploy `@twiggy/server` on Render (user entering secrets step-by-step).
-- Next module: **Module 6 — Genie agent** (do not start until requested).
+- `@twiggy/server` is live on Render (user verified `/health`, `/mcp`, and placed an order).
+- Next module: **Module 6 — Genie agent** (planning only; waiting for `"go"`).
 
 ### How to run
 - `pnpm.cmd build`
