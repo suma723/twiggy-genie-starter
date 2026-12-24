@@ -1,8 +1,13 @@
+import {
+  createCommerceService,
+  type CommerceServiceOptions,
+} from "@twiggy/core";
 import { getPool } from "@twiggy/db";
 import { Hono } from "hono";
 import type pg from "pg";
 import type { RateLimitConfig } from "./middleware/rate-limit.js";
 import { createAuthRoutes } from "./routes/auth.js";
+import { createCommerceRoutes } from "./routes/commerce.js";
 import { createEvalRoutes } from "./routes/eval.js";
 import { createProfileRoutes } from "./routes/profile.js";
 import type { AppEnv } from "./types.js";
@@ -10,6 +15,7 @@ import type { AppEnv } from "./types.js";
 export interface CreateAppOptions {
   pool?: pg.Pool;
   evalTokenTtlDays?: number;
+  commerce?: CommerceServiceOptions;
   rateLimits?: {
     signup?: RateLimitConfig;
     login?: RateLimitConfig;
@@ -22,6 +28,7 @@ const ONE_MINUTE_MS = 60 * 1000;
 export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const getDb = () => options.pool ?? getPool();
+  const getCommerce = () => createCommerceService(getDb(), options.commerce);
 
   app.get("/health", async (c) => {
     try {
@@ -73,6 +80,11 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
       },
     }),
   );
+
+  const commerceRoutes = createCommerceRoutes(getDb, getCommerce);
+  app.route("/api/restaurants", commerceRoutes.restaurants);
+  app.route("/api/cart", commerceRoutes.cart);
+  app.route("/api/orders", commerceRoutes.orders);
 
   return app;
 }

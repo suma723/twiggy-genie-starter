@@ -14,9 +14,14 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"No tests in @twiggy/core yet\""
+    "test": "vitest run"
   },
   "dependencies": {
-    "@twiggy/shared": "workspace:*"
+    "@twiggy/db": "workspace:*",
+    "@twiggy/shared": "workspace:*",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10"
   }
 }
