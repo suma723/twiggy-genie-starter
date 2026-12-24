@@ -17,6 +17,6 @@
     "test": "echo \"No tests in @twiggy/shared\""
   },
   "dependencies": {
-    "zod": "^3.24.1"
+    "zod": "^4.2.0"
   }
 }

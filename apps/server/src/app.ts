@@ -5,6 +5,7 @@ import {
 import { getPool } from "@twiggy/db";
 import { Hono } from "hono";
 import type pg from "pg";
+import { createMcpRoute } from "./mcp/route.js";
 import type { RateLimitConfig } from "./middleware/rate-limit.js";
 import { createAuthRoutes } from "./routes/auth.js";
 import { createCommerceRoutes } from "./routes/commerce.js";
@@ -16,6 +17,10 @@ export interface CreateAppOptions {
   pool?: pg.Pool;
   evalTokenTtlDays?: number;
   commerce?: CommerceServiceOptions;
+  mcp?: {
+    allowedHosts?: string[];
+    allowedOrigins?: string | string[];
+  };
   rateLimits?: {
     signup?: RateLimitConfig;
     login?: RateLimitConfig;
@@ -85,6 +90,16 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   app.route("/api/restaurants", commerceRoutes.restaurants);
   app.route("/api/cart", commerceRoutes.cart);
   app.route("/api/orders", commerceRoutes.orders);
+
+  app.route(
+    "/mcp",
+    createMcpRoute({
+      getDb,
+      getCommerce,
+      allowedHosts: options.mcp?.allowedHosts,
+      allowedOrigins: options.mcp?.allowedOrigins,
+    }),
+  );
 
   return app;
 }

@@ -51,7 +51,7 @@ export const NormalizedCitySchema = z
     const mapped = CITY_LOOKUP[key];
     if (!mapped) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: `Unsupported city "${raw.trim()}". Allowed: ${CitySchema.options.join(", ")} (Bangalore accepted for Bengaluru).`,
       });
       return z.NEVER;
@@ -66,7 +66,7 @@ export const NormalizedAllergenSchema = z
     const mapped = ALLERGEN_LOOKUP[key];
     if (!mapped) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: `Unknown allergen "${raw.trim()}". Allowed: ${AllergenSchema.options.join(", ")}.`,
       });
       return z.NEVER;
@@ -80,7 +80,7 @@ export const NormalizedAllergenListSchema = z
 
 export const PositiveBudgetSchema = z
   .number({
-    invalid_type_error: "Budget must be a positive number.",
+    error: "Budget must be a positive number.",
   })
   .finite("Budget must be a finite positive number.")
   .positive("Budget must be greater than 0.")

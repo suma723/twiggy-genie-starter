@@ -99,7 +99,7 @@ export type MenuQuery = z.infer<typeof MenuQuerySchema>;
  */
 export const QuantitySchema = z
   .number({
-    invalid_type_error: "Quantity must be a whole number between 0 and 50.",
+    error: "Quantity must be a whole number between 0 and 50.",
   })
   .int("Quantity must be a whole number between 0 and 50.")
   .min(0, "Quantity must be between 0 and 50.")
