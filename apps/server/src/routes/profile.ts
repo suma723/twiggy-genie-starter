@@ -1,0 +1,51 @@
+import { getProfile, updateProfile } from "@twiggy/db";
+import { UpdateProfileRequestSchema } from "@twiggy/shared";
+import { Hono, type Context } from "hono";
+import type pg from "pg";
+import { requireAuth } from "../auth/middleware.js";
+import { formatZodError, parseJsonBody } from "../http.js";
+import type { AppEnv } from "../types.js";
+
+export function createProfileRoutes(getDb: () => pg.Pool): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const auth = requireAuth(getDb);
+
+  app.use("*", auth);
+
+  app.get("/", async (c) => {
+    const profile = await getProfile(getDb(), c.get("userId"));
+    if (!profile) {
+      return c.json(
+        { error: "NOT_FOUND", message: "Profile not found." },
+        404,
+      );
+    }
+    return c.json({ profile });
+  });
+
+  const handleUpdate = async (c: Context<AppEnv>) => {
+    const parsedBody = await parseJsonBody(c);
+    if (!parsedBody.ok) return parsedBody.response;
+
+    const parsed = UpdateProfileRequestSchema.safeParse(parsedBody.data);
+    if (!parsed.success) return formatZodError(c, parsed.error);
+
+    const updated = await updateProfile(
+      getDb(),
+      c.get("userId"),
+      parsed.data,
+    );
+    if (!updated) {
+      return c.json(
+        { error: "NOT_FOUND", message: "Profile not found." },
+        404,
+      );
+    }
+    return c.json({ profile: updated });
+  };
+
+  app.put("/", handleUpdate);
+  app.patch("/", handleUpdate);
+
+  return app;
+}

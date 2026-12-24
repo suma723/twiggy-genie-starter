@@ -1,13 +1,31 @@
 import { getPool } from "@twiggy/db";
 import { Hono } from "hono";
+import type pg from "pg";
+import type { RateLimitConfig } from "./middleware/rate-limit.js";
+import { createAuthRoutes } from "./routes/auth.js";
+import { createEvalRoutes } from "./routes/eval.js";
+import { createProfileRoutes } from "./routes/profile.js";
+import type { AppEnv } from "./types.js";
 
-export function createApp(): Hono {
-  const app = new Hono();
+export interface CreateAppOptions {
+  pool?: pg.Pool;
+  evalTokenTtlDays?: number;
+  rateLimits?: {
+    signup?: RateLimitConfig;
+    login?: RateLimitConfig;
+    evalToken?: RateLimitConfig;
+  };
+}
+
+const ONE_MINUTE_MS = 60 * 1000;
+
+export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const getDb = () => options.pool ?? getPool();
 
   app.get("/health", async (c) => {
     try {
-      const pool = getPool();
-      const result = await pool.query<{
+      const result = await getDb().query<{
         restaurants: number;
         dishes: number;
       }>(`
@@ -26,6 +44,35 @@ export function createApp(): Hono {
       return c.json({ status: "error", db: "disconnected" }, 503);
     }
   });
+
+  app.route(
+    "/api/auth",
+    createAuthRoutes({
+      getDb,
+      signupRateLimit: options.rateLimits?.signup ?? {
+        max: 30,
+        windowMs: ONE_MINUTE_MS,
+      },
+      loginRateLimit: options.rateLimits?.login ?? {
+        max: 60,
+        windowMs: ONE_MINUTE_MS,
+      },
+    }),
+  );
+
+  app.route("/api/profile", createProfileRoutes(getDb));
+
+  app.route(
+    "/api/eval",
+    createEvalRoutes({
+      getDb,
+      tokenTtlDays: options.evalTokenTtlDays,
+      rateLimit: options.rateLimits?.evalToken ?? {
+        max: 120,
+        windowMs: ONE_MINUTE_MS,
+      },
+    }),
+  );
 
   return app;
 }

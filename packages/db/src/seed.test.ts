@@ -1,15 +1,15 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { closePool, getPool } from "./client.js";
+import { closeTestPool, getTestPool } from "./client.js";
 import { runMigrations } from "./migrate.js";
 import { seedDatabase } from "./seed.js";
 
 describe("database migrations and seed", () => {
   afterAll(async () => {
-    await closePool();
+    await closeTestPool();
   });
 
   it("migrates cleanly and seeds 120 restaurants and 3,000 dishes idempotently", async () => {
-    const pool = getPool();
+    const pool = getTestPool();
 
     await runMigrations(pool);
     const first = await seedDatabase(pool);

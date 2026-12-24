@@ -1,14 +1,30 @@
-import { closePool } from "@twiggy/db";
-import { afterAll, describe, expect, it } from "vitest";
+import {
+  closeTestPool,
+  getTestPool,
+  runMigrations,
+  seedDatabase,
+} from "@twiggy/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
 
 describe("GET /health", () => {
+  beforeAll(async () => {
+    const pool = getTestPool();
+    await runMigrations(pool);
+    const countRes = await pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM restaurants",
+    );
+    if ((countRes.rows[0]?.count ?? 0) !== 120) {
+      await seedDatabase(pool);
+    }
+  }, 60_000);
+
   afterAll(async () => {
-    await closePool();
+    await closeTestPool();
   });
 
   it("reports database connectivity and seeded dataset counts", async () => {
-    const app = createApp();
+    const app = createApp({ pool: getTestPool() });
     const res = await app.request("/health");
     expect(res.status).toBe(200);
 

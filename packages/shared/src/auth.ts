@@ -1,0 +1,197 @@
+import { z } from "zod";
+import {
+  AllergenSchema,
+  CitySchema,
+  DietSchema,
+  type Allergen,
+  type City,
+} from "./dataset.js";
+
+const CITY_LOOKUP: Record<string, City> = {
+  bengaluru: "Bengaluru",
+  bangalore: "Bengaluru",
+  mumbai: "Mumbai",
+  delhi: "Delhi",
+  hyderabad: "Hyderabad",
+  chennai: "Chennai",
+  pune: "Pune",
+};
+
+const ALLERGEN_LOOKUP: Record<string, Allergen> = {
+  dairy: "dairy",
+  milk: "dairy",
+  gluten: "gluten",
+  wheat: "gluten",
+  soy: "soy",
+  soya: "soy",
+  soybean: "soy",
+  soybeans: "soy",
+  peanut: "peanut",
+  peanuts: "peanut",
+  groundnut: "peanut",
+  groundnuts: "peanut",
+  tree_nut: "tree_nut",
+  tree_nuts: "tree_nut",
+  "tree nut": "tree_nut",
+  "tree nuts": "tree_nut",
+  treenut: "tree_nut",
+  treenuts: "tree_nut",
+  egg: "egg",
+  eggs: "egg",
+  shellfish: "shellfish",
+  shrimp: "shellfish",
+  prawn: "shellfish",
+  prawns: "shellfish",
+};
+
+export const NormalizedCitySchema = z
+  .string()
+  .transform((raw, ctx): City => {
+    const key = raw.trim().toLowerCase();
+    const mapped = CITY_LOOKUP[key];
+    if (!mapped) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Unsupported city "${raw.trim()}". Allowed: ${CitySchema.options.join(", ")} (Bangalore accepted for Bengaluru).`,
+      });
+      return z.NEVER;
+    }
+    return mapped;
+  });
+
+export const NormalizedAllergenSchema = z
+  .string()
+  .transform((raw, ctx): Allergen => {
+    const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
+    const mapped = ALLERGEN_LOOKUP[key];
+    if (!mapped) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Unknown allergen "${raw.trim()}". Allowed: ${AllergenSchema.options.join(", ")}.`,
+      });
+      return z.NEVER;
+    }
+    return mapped;
+  });
+
+export const NormalizedAllergenListSchema = z
+  .array(NormalizedAllergenSchema)
+  .transform((items) => Array.from(new Set(items)));
+
+export const PositiveBudgetSchema = z
+  .number({
+    invalid_type_error: "Budget must be a positive number.",
+  })
+  .finite("Budget must be a finite positive number.")
+  .positive("Budget must be greater than 0.")
+  .int("Budget must be a whole number in rupees.");
+
+export const DislikesSchema = z
+  .array(z.string().trim().min(1).max(60))
+  .max(50)
+  .transform((items) => Array.from(new Set(items.map((s) => s.toLowerCase()))));
+
+export const EmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email("Enter a valid email address.")
+  .max(254);
+
+export const PasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters.")
+  .max(128);
+
+export const SignupRequestSchema = z
+  .object({
+    email: EmailSchema,
+    password: PasswordSchema,
+    address: z.string().trim().max(300).optional().default(""),
+    city: NormalizedCitySchema.optional().default("Bengaluru"),
+    lat: z.number().finite().min(-90).max(90).optional(),
+    lng: z.number().finite().min(-180).max(180).optional(),
+    diet: DietSchema.optional().default("veg"),
+    allergens: NormalizedAllergenListSchema.optional().default([]),
+    dislikes: DislikesSchema.optional().default([]),
+    default_budget: PositiveBudgetSchema.nullable().optional().default(null),
+    suggestions_enabled: z.boolean().optional().default(true),
+  })
+  .refine((data) => (data.lat === undefined) === (data.lng === undefined), {
+    message: "Provide both lat and lng together, or omit both.",
+    path: ["lat"],
+  });
+export type SignupRequest = z.infer<typeof SignupRequestSchema>;
+
+export const LoginRequestSchema = z.object({
+  email: EmailSchema,
+  password: z.string().min(1, "Password is required.").max(128),
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const ProfileSchema = z.object({
+  user_id: z.string().uuid(),
+  address: z.string(),
+  city: CitySchema,
+  lat: z.number(),
+  lng: z.number(),
+  diet: DietSchema,
+  allergens: z.array(AllergenSchema),
+  dislikes: z.array(z.string()),
+  default_budget: z.number().int().positive().nullable(),
+  suggestions_enabled: z.boolean(),
+  updated_at: z.string(),
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+
+export const UpdateProfileRequestSchema = z
+  .object({
+    address: z.string().trim().max(300).optional(),
+    city: NormalizedCitySchema.optional(),
+    lat: z.number().finite().min(-90).max(90).optional(),
+    lng: z.number().finite().min(-180).max(180).optional(),
+    diet: DietSchema.optional(),
+    allergens: NormalizedAllergenListSchema.optional(),
+    dislikes: DislikesSchema.optional(),
+    default_budget: PositiveBudgetSchema.nullable().optional(),
+    suggestions_enabled: z.boolean().optional(),
+  })
+  .refine((data) => (data.lat === undefined) === (data.lng === undefined), {
+    message: "Provide both lat and lng together, or omit both.",
+    path: ["lat"],
+  });
+export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
+
+export const CreateTokenRequestSchema = z.object({
+  expires_in_hours: z.number().finite().positive().max(24 * 365).optional(),
+});
+export type CreateTokenRequest = z.infer<typeof CreateTokenRequestSchema>;
+
+const EvalProfileFieldsSchema = z.object({
+  diet: DietSchema,
+  allergens: NormalizedAllergenListSchema.optional().default([]),
+  city: NormalizedCitySchema,
+  budget: PositiveBudgetSchema.optional(),
+  default_budget: PositiveBudgetSchema.optional(),
+});
+
+export const EvalTokenRequestSchema = z.union([
+  EvalProfileFieldsSchema.strict().transform((data) => ({
+    diet: data.diet,
+    allergens: data.allergens,
+    city: data.city,
+    budget: data.budget ?? data.default_budget ?? null,
+  })),
+  z
+    .object({
+      profile: EvalProfileFieldsSchema.strict(),
+    })
+    .strict()
+    .transform((wrapped) => ({
+      diet: wrapped.profile.diet,
+      allergens: wrapped.profile.allergens,
+      city: wrapped.profile.city,
+      budget: wrapped.profile.budget ?? wrapped.profile.default_budget ?? null,
+    })),
+]);
+export type EvalTokenRequest = z.infer<typeof EvalTokenRequestSchema>;
