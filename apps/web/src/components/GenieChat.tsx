@@ -161,6 +161,96 @@ export function GenieChat() {
     };
   }, [token, refreshCart, refreshPendingState]);
 
+  // Live order status updates pushed via SSE (Bearer auth header, auto-reconnect on drop).
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    let retryDelayMs = 1500;
+    let controller: AbortController | null = null;
+    let retryTimer: number | null = null;
+
+    async function connect() {
+      if (cancelled) return;
+      controller = new AbortController();
+      try {
+        const res = await fetch(`${API_BASE}/api/orders/stream`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "text/event-stream",
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`Order stream HTTP ${res.status}`);
+        }
+        retryDelayMs = 1500;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (!cancelled) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const blocks = buffer.split("\n\n");
+          buffer = blocks.pop() ?? "";
+
+          for (const block of blocks) {
+            const dataLine = block
+              .split("\n")
+              .find((line) => line.startsWith("data:"));
+            if (!dataLine) continue;
+            const raw = dataLine.slice(5).trim();
+            if (!raw) continue;
+            const payload = JSON.parse(raw) as {
+              type?: string;
+              previous_status?: string | null;
+              order?: {
+                order_id: string;
+                short_order_number: string;
+                restaurant_name: string;
+                status: string;
+              };
+            };
+            if (payload.type === "order_status" && payload.order) {
+              const o = payload.order;
+              const friendlyStatus = o.status.replace(/_/g, " ");
+              const line = payload.previous_status
+                ? `Live update: Order ${o.short_order_number} from ${o.restaurant_name} is now ${friendlyStatus}.`
+                : `Live update: New order ${o.short_order_number} from ${o.restaurant_name} (${friendlyStatus}).`;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `sse-${o.order_id}-${o.status}-${Date.now()}`,
+                  role: "assistant",
+                  content: line,
+                },
+              ]);
+            }
+          }
+        }
+      } catch {
+        // Disconnect or transient network error — reconnect below unless unmounted.
+      }
+
+      if (!cancelled) {
+        const wait = retryDelayMs;
+        retryDelayMs = Math.min(retryDelayMs * 2, 15_000);
+        retryTimer = window.setTimeout(() => void connect(), wait);
+      }
+    }
+
+    void connect();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      controller?.abort();
+    };
+  }, [token]);
+
   useEffect(() => {
     if (messages.length === 0 && !pending) return;
     scrollRef.current?.scrollTo({

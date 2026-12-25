@@ -37,6 +37,10 @@ export interface CreateAppOptions {
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
   };
+  orderStream?: {
+    pollIntervalMs?: number;
+    maxDurationMs?: number;
+  };
   rateLimits?: {
     signup?: RateLimitConfig;
     login?: RateLimitConfig;
@@ -143,7 +147,9 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     }),
   );
 
-  const commerceRoutes = createCommerceRoutes(getDb, getCommerce);
+  const commerceRoutes = createCommerceRoutes(getDb, getCommerce, {
+    orderStream: options.orderStream,
+  });
   app.route("/api/restaurants", commerceRoutes.restaurants);
   app.route("/api/cart", commerceRoutes.cart);
   app.route("/api/orders", commerceRoutes.orders);

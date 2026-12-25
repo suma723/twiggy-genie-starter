@@ -7,11 +7,23 @@ import {
   SearchQuerySchema,
 } from "@twiggy/shared";
 import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
 import type pg from "pg";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
+import { shortOrderNumber } from "../genie/format.js";
 import { formatZodError, parseJsonBody } from "../http.js";
 import type { AppEnv } from "../types.js";
+
+const DEFAULT_ORDER_STREAM_POLL_MS = 5_000;
+const DEFAULT_ORDER_STREAM_MAX_DURATION_MS = 5 * 60_000;
+
+export interface CommerceRouteOptions {
+  orderStream?: {
+    pollIntervalMs?: number;
+    maxDurationMs?: number;
+  };
+}
 
 const UuidSchema = z.string().uuid();
 
@@ -61,6 +73,7 @@ function parseExcludeAllergensQuery(
 export function createCommerceRoutes(
   getDb: () => pg.Pool,
   getCommerce: () => CommerceService,
+  options: CommerceRouteOptions = {},
 ): {
   restaurants: Hono<AppEnv>;
   cart: Hono<AppEnv>;
@@ -244,6 +257,99 @@ export function createCommerceRoutes(
     } catch (err) {
       return handleCommerceError(c, err);
     }
+  });
+
+  // Live order status stream (SSE). Registered BEFORE /:id so it is never parsed as a UUID.
+  // Scoped strictly to the authenticated userId from the Bearer token.
+  orders.get("/stream", async (c) => {
+    const userId = c.get("userId");
+    const pollMs = Math.max(
+      50,
+      options.orderStream?.pollIntervalMs ?? DEFAULT_ORDER_STREAM_POLL_MS,
+    );
+    const maxDurationMs = Math.max(
+      pollMs,
+      options.orderStream?.maxDurationMs ?? DEFAULT_ORDER_STREAM_MAX_DURATION_MS,
+    );
+
+    const serializeOrder = (o: {
+      order_id: string;
+      restaurant_id: string;
+      restaurant_name: string;
+      status: string;
+      total: number;
+      placed_at: string;
+      cancelled_at: string | null;
+      eta_minutes: number;
+    }) => ({
+      order_id: o.order_id,
+      short_order_number: shortOrderNumber(o.order_id),
+      restaurant_id: o.restaurant_id,
+      restaurant_name: o.restaurant_name,
+      status: o.status,
+      total: o.total,
+      placed_at: o.placed_at,
+      cancelled_at: o.cancelled_at,
+      eta_minutes: o.eta_minutes,
+    });
+
+    return streamSSE(c, async (stream) => {
+      let closed = false;
+      stream.onAbort(() => {
+        closed = true;
+      });
+      c.req.raw.signal.addEventListener("abort", () => {
+        closed = true;
+      });
+
+      const lastStatusByOrder = new Map<string, string>();
+      const startedAt = Date.now();
+
+      try {
+        const initial = await getCommerce().listOrders(userId);
+        for (const o of initial) {
+          lastStatusByOrder.set(o.order_id, o.status);
+        }
+        await stream.writeSSE({
+          event: "snapshot",
+          data: JSON.stringify({
+            type: "snapshot",
+            orders: initial.map(serializeOrder),
+          }),
+        });
+
+        while (!closed && Date.now() - startedAt < maxDurationMs) {
+          await stream.sleep(pollMs);
+          if (closed) break;
+
+          const current = await getCommerce().listOrders(userId);
+          let emitted = false;
+          for (const o of current) {
+            const prev = lastStatusByOrder.get(o.order_id);
+            if (prev !== o.status) {
+              lastStatusByOrder.set(o.order_id, o.status);
+              emitted = true;
+              await stream.writeSSE({
+                event: "order_status",
+                data: JSON.stringify({
+                  type: "order_status",
+                  previous_status: prev ?? null,
+                  order: serializeOrder(o),
+                }),
+              });
+            }
+          }
+          if (!emitted && !closed) {
+            await stream.writeSSE({
+              event: "ping",
+              data: JSON.stringify({ type: "ping", ts: new Date().toISOString() }),
+            });
+          }
+        }
+      } catch {
+        // Client disconnected or stream closed cleanly.
+      }
+    });
   });
 
   orders.get("/:id", async (c) => {

@@ -772,13 +772,16 @@ export function createCommerceService(
           );
         }
 
-        await markConfirmationUsed(client, confirmation.id, userId, now);
+        // Capture placement timestamp right before writing so slow pre-write checks
+        // never backdate placed_at into the past relative to status computation.
+        const placedAt = getNow();
+        await markConfirmationUsed(client, confirmation.id, userId, placedAt);
         const orderRow = await insertOrder(client, {
           userId,
           restaurantId: restaurant.id,
           total,
           confirmationId: confirmation.id,
-          placedAt: now,
+          placedAt,
           items: items.map((i) => ({
             dishId: i.dish_id,
             quantity: i.quantity,
@@ -803,7 +806,7 @@ export function createCommerceService(
           restaurant_name: restaurant.name,
           status: computeOrderStatus(
             { placed_at: orderRow.placed_at, cancelled_at: null },
-            now,
+            placedAt,
             stageDurations,
           ),
           total,
