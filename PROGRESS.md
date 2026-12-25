@@ -1,6 +1,6 @@
 # Progress
 
-Current module: 8
+Current module: 9
 
 | # | Module | Status |
 |---|---|---|
@@ -11,8 +11,8 @@ Current module: 8
 | 5 | MCP server | DONE |
 | 6 | Genie agent | DONE |
 | 7 | Web UI | DONE |
-| 8 | Evals | REVIEW |
-| 9 | Memory and tracking | TODO |
+| 8 | Evals | DONE |
+| 9 | Memory and tracking | IN PROGRESS |
 | 10 | Bonus | TODO |
 | 11 | Ship | TODO |
 
