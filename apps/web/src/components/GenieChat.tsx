@@ -8,6 +8,7 @@ import {
   cleanDisplayText,
   formatFoodPreference,
   type CartData,
+  type UsualSuggestionResponse,
   type WeatherSuggestionResponse,
 } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -99,6 +100,8 @@ export function GenieChat() {
   const [cart, setCart] = useState<CartData | null>(null);
   const [weatherData, setWeatherData] =
     useState<WeatherSuggestionResponse | null>(null);
+  const [usualData, setUsualData] = useState<UsualSuggestionResponse | null>(null);
+  const [usualDismissed, setUsualDismissed] = useState(false);
   const [suggestionUsed, setSuggestionUsed] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -143,6 +146,14 @@ export function GenieChat() {
       })
       .catch(() => {
         if (active) setWeatherData({ weather: null, suggestion: null });
+      });
+
+    apiFetch<UsualSuggestionResponse>("/api/suggestions/usual", { token })
+      .then((res) => {
+        if (active) setUsualData(res);
+      })
+      .catch(() => {
+        if (active) setUsualData({ usual: null });
       });
 
     return () => {
@@ -410,6 +421,7 @@ export function GenieChat() {
   }
 
   const suggestion = weatherData?.suggestion ?? null;
+  const usual = usualData?.usual ?? null;
   const cartCount = (cart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
 
   return (
@@ -463,6 +475,67 @@ export function GenieChat() {
                     &ldquo;yes&rdquo; before placing any order.
                   </p>
                 </div>
+
+                {usual && !usualDismissed && (
+                  <div
+                    className="suggestion-card"
+                    style={{ cursor: "default" }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          color: "var(--accent)",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.03em",
+                        }}
+                      >
+                        Your usual · {usual.restaurant_name}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setUsualDismissed(true)}
+                      >
+                        Not today
+                      </button>
+                    </div>
+                    <span style={{ fontWeight: 700, fontSize: "0.98rem" }}>
+                      {usual.dish_name} — ₹{usual.price} ({usual.eta_minutes} min)
+                      {usual.price_changed && (
+                        <span
+                          className="badge badge-yellow"
+                          style={{ marginLeft: "0.45rem" }}
+                        >
+                          was ₹{usual.last_price}
+                        </span>
+                      )}
+                    </span>
+                    <span className="muted" style={{ fontSize: "0.84rem" }}>
+                      {usual.reason} Clicking only previews — nothing is ordered until you say yes.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ width: "fit-content", marginTop: "0.2rem" }}
+                      disabled={busy}
+                      onClick={() => {
+                        setUsualDismissed(true);
+                        void sendChatText(usual.prompt);
+                      }}
+                    >
+                      Preview my usual
+                    </button>
+                  </div>
+                )}
 
                 {suggestion && !suggestionUsed && (
                   <button

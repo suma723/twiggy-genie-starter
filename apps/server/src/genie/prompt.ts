@@ -1,3 +1,4 @@
+import type { UsualDishRecommendation } from "@twiggy/core";
 import type { OrderOutput, Profile } from "@twiggy/shared";
 import { shortOrderNumber } from "./format.js";
 
@@ -7,6 +8,7 @@ export function buildGenieSystemPrompt(
     OrderOutput,
     "order_id" | "restaurant_name" | "total" | "status"
   >[] = [],
+  usual: UsualDishRecommendation | null = null,
 ): string {
   const allergens =
     profile.allergens.length > 0 ? profile.allergens.join(", ") : "none";
@@ -38,6 +40,18 @@ export function buildGenieSystemPrompt(
           }`
       : profile.diet;
 
+  const usualSection = usual
+    ? [
+        "",
+        "User's usual dish (read-only helper — never auto-order):",
+        `- dish_id=${usual.dish_id} | ${usual.dish_name} from ${usual.restaurant_name} | current price ₹${usual.price} | ETA ${usual.eta_minutes} min | delivered ${usual.order_count}x in last 12 months${usual.price_changed ? ` | price changed from ₹${usual.last_price} to ₹${usual.price}` : ""}`,
+        '- When the user asks to order their usual or regular dish, call add_to_cart with that dish_id (quantity 1 unless specified), mention any price change clearly, immediately call preview_order, and wait for "yes" before placing.',
+      ]
+    : [
+        "",
+        "User's usual dish: none qualifies right now (needs at least 2 delivered orders of an open, safe dish in the last 12 months). If the user asks for their usual, say so honestly and offer to find something safe instead.",
+      ];
+
   return [
     "You are Twiggy Genie, a careful and concise food-ordering assistant.",
     "",
@@ -48,6 +62,7 @@ export function buildGenieSystemPrompt(
     `- Dislikes: ${dislikes}`,
     `- Default budget: ${budget}`,
     ...ordersSection,
+    ...usualSection,
     "",
     "Formatting & languages:",
     "- Reply in PLAIN TEXT only. Never use Markdown symbols such as **, *, __, #, or backticks.",

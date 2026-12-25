@@ -620,7 +620,10 @@ export async function runGenieTurn(params: {
     return result;
   }
 
-  const recentOrders = await options.commerce.listOrders(userId).catch(() => []);
+  const [recentOrders, usual] = await Promise.all([
+    options.commerce.listOrders(userId).catch(() => []),
+    options.commerce.getUsual(userId).catch(() => null),
+  ]);
   const knownOrderIds = recentOrders.map((o) => o.order_id);
 
   const toolTrace: ToolTraceEntry[] = [];
@@ -774,7 +777,7 @@ export async function runGenieTurn(params: {
     try {
       const streamResult = streamText({
         model,
-        system: buildGenieSystemPrompt(profile, recentOrders),
+        system: buildGenieSystemPrompt(profile, recentOrders, usual),
         messages: messages.map((m) => ({
           role: m.role,
           content: m.content,

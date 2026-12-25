@@ -49,6 +49,10 @@ import {
 } from "./guardrails.js";
 import { matchesDishQuery, normalizeSearchText } from "./query-match.js";
 import {
+  rankUsualCandidates,
+  type UsualDishRecommendation,
+} from "./recommendations.js";
+import {
   canCancelStatus,
   computeOrderStatus,
   DEFAULT_STAGE_DURATIONS_MS,
@@ -976,6 +980,78 @@ export function createCommerceService(
         status: "CANCELLED",
         cancelled_at: now.toISOString(),
       };
+    },
+
+    async getUsual(userId: string): Promise<UsualDishRecommendation | null> {
+      const profile = await requireProfile(pool, userId);
+      const orders = await this.listOrders(userId);
+      const now = getNow();
+      const ranked = rankUsualCandidates(orders, now);
+      if (ranked.length === 0) return null;
+
+      const rawCart = await loadUserCart(pool, userId);
+      const cartExcluded = rawCart.excludedAllergens ?? [];
+      const enforceOpenHours = getEnforceOpenHours();
+      const travelSpeedKmh = getTravelSpeedKmh();
+
+      for (const candidate of ranked) {
+        const dish = await getDishById(pool, candidate.dish_id);
+        if (!dish) continue;
+        const restaurant = await getPublicRestaurantById(pool, dish.restaurant_id);
+        if (!restaurant) continue;
+
+        // Strictly enforce city, open hours, diet/food_types, allergens, dislikes, and default budget.
+        if (restaurant.city !== profile.city) continue;
+        if (
+          !isRestaurantOpen(restaurant, { now, enforceOpenHours }).open
+        ) {
+          continue;
+        }
+        if (!checkDishAllowed(dish, profile, cartExcluded).allowed) {
+          continue;
+        }
+        if (matchesDislikes(dish.name, profile.dislikes)) {
+          continue;
+        }
+        if (
+          profile.default_budget !== null &&
+          dish.price > profile.default_budget
+        ) {
+          continue;
+        }
+
+        const etaMinutes = calculateEtaMinutes(
+          dish.prep_minutes,
+          { lat: restaurant.lat, lng: restaurant.lng },
+          { lat: profile.lat, lng: profile.lng },
+          travelSpeedKmh,
+        );
+        const priceDiff = dish.price - candidate.last_unit_price;
+        const priceChanged = priceDiff !== 0;
+        const priceNote = priceChanged
+          ? ` (price changed from ₹${candidate.last_unit_price} to ₹${dish.price})`
+          : "";
+
+        return {
+          dish_id: dish.id,
+          dish_name: dish.name,
+          restaurant_id: restaurant.id,
+          restaurant_name: restaurant.name,
+          cuisine: restaurant.cuisine,
+          price: dish.price,
+          last_price: candidate.last_unit_price,
+          price_changed: priceChanged,
+          price_diff: priceDiff,
+          eta_minutes: etaMinutes,
+          order_count: candidate.order_count,
+          score: candidate.score,
+          last_ordered_at: candidate.last_ordered_at,
+          reason: `Delivered ${candidate.order_count} times in the past 12 months${priceNote}.`,
+          prompt: `Order my usual: preview ${dish.name} from ${restaurant.name} (dish ${dish.id})`,
+        };
+      }
+
+      return null;
     },
   };
 }

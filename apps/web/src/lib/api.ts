@@ -143,6 +143,26 @@ export interface OrderSummary {
   items: OrderItem[];
 }
 
+export interface UsualSuggestionResponse {
+  usual: {
+    dish_id: string;
+    dish_name: string;
+    restaurant_id: string;
+    restaurant_name: string;
+    cuisine: string;
+    price: number;
+    last_price: number;
+    price_changed: boolean;
+    price_diff: number;
+    eta_minutes: number;
+    order_count: number;
+    score: number;
+    last_ordered_at: string;
+    reason: string;
+    prompt: string;
+  } | null;
+}
+
 export interface WeatherSuggestionResponse {
   weather: {
     temperature_c: number;

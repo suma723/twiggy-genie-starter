@@ -90,6 +90,16 @@ export function createSuggestionsRoutes(
 
   app.use("*", auth);
 
+  app.get("/usual", async (c) => {
+    const userId = c.get("userId");
+    const profile = await getProfile(options.getDb(), userId);
+    if (!profile || !profile.suggestions_enabled) {
+      return c.json({ usual: null });
+    }
+    const usual = await options.getCommerce().getUsual(userId);
+    return c.json({ usual });
+  });
+
   app.get("/weather", async (c) => {
     const userId = c.get("userId");
     const profile = await getProfile(options.getDb(), userId);
