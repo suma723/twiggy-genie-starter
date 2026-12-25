@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"No tests in @twiggy/web yet\""
+    "test": "node --test src/lib/speech.test.ts"
   },
   "dependencies": {
     "next": "^15.1.6",

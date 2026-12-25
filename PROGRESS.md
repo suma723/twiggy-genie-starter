@@ -13,7 +13,7 @@ Current module: 10
 | 7 | Web UI | DONE |
 | 8 | Evals | DONE |
 | 9 | Memory and tracking | DONE |
-| 10 | Bonus | IN PROGRESS |
+| 10 | Bonus | REVIEW |
 | 11 | Ship | TODO |
 
 Status values: TODO, IN PROGRESS, REVIEW, DONE
@@ -21,24 +21,19 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
 ## Handoff notes
 
 ### What works
-- Modules 1–8 DONE (pushed through `87d2409`, including 40-intent before/after evals: Safety `40/40 (100%)`, Task success `30/40 (75%) -> 34/40 (85%)`, tokens `857,979 -> 447,207`).
-- Module 9 **REVIEW**:
-  - Feature 1 (**"My usual"**) committed & pushed (`5f37e6c`):
-    - `packages/core/src/recommendations.ts`: ranks `DELIVERED` orders from the last 12 months (365 days), minimum 2 delivered orders, weighted `0.5^(ageDays / 90)`.
-    - `commerce.getUsual(userId)` strictly re-checks city, open hours, diet/`food_types`, allergens, saved cart exclusions, dislikes, and default budget, and flags price changes.
-    - `GET /api/suggestions/usual` (auth required, honors `suggestions_enabled`, never auto-orders).
-    - Prompt context wired into `buildGenieSystemPrompt` / `agent.ts` (always calls `add_to_cart` + `preview_order` and waits for `"yes"`).
-    - Chat-open `"Your usual"` card in `GenieChat.tsx` with `"Preview my usual"` (never auto-orders), `"Not today"` dismiss, and price-change badge.
-    - Tests: `packages/core/src/recommendations.test.ts` (3 tests), `apps/server/src/usual.test.ts` (1 test).
-  - Feature 2 (**SSE live order tracking**):
-    - `GET /api/orders/stream` in `apps/server/src/routes/commerce.ts` (registered before `/:id`, authenticated and scoped strictly to `userId`). Emits `snapshot`, `order_status` (on real status transitions with `previous_status` and `short_order_number`), and `ping`.
-    - Configurable `orderStream.pollIntervalMs` / `maxDurationMs` in `apps/server/src/app.ts`.
-    - `GenieChat.tsx` subscribes to `/api/orders/stream` with Bearer auth, reconnects with exponential backoff on drop, and posts concise `Live update: Order #XXXXXXXX ...` messages into the chat.
-    - Clock fix in `packages/core/src/commerce.ts`: `placeOrder` now captures `placedAt = getNow()` immediately before `markConfirmationUsed` + `insertOrder` (same single clock as `computeOrderStatus` in `listOrders`/`trackOrder`/`cancelOrder`), instead of using the stale pre-check timestamp captured before remote DB roundtrips.
-    - Test: `apps/server/src/order-stream.test.ts` (verifies `401` without auth, real `PLACED -> ACCEPTED` SSE transition, short `#XXXXXXXX` format, and strict two-user isolation).
+- Modules 1–9 DONE (pushed through `a4fe846`, including "My usual" and SSE live order tracking).
+- Module 10 **REVIEW** (voice only, browser Web Speech API):
+  - `apps/web/src/lib/speech.ts` (zero external dependencies):
+    - `en-IN`, `hi-IN`, `te-IN` language selector.
+    - SSR-safe feature detection (`isSpeechRecognitionSupported`, `isSpeechSynthesisSupported`). Controls are hidden if the browser does not support them.
+    - `sanitizeTextForSpeech` strips UUIDs, short `#XXXXXXXX` order IDs (spoken as `"your order"`), `R###`/`D####` internal IDs, `order_id`/`confirmation_id`/`dish_id`/`restaurant_id` key-value pairs, `ALL_CAPS` error codes, Markdown symbols, and `Tool calls (...)` sections.
+  - Wired into `apps/web/src/components/GenieChat.tsx` + `apps/web/src/app/globals.css`:
+    - **Mic** button fills the input box only — user always presses **Send** (never auto-sends or auto-orders), so spoken `"yes"` goes through the exact same confirmation gate as typed text.
+    - **Speaker** toggle reads only Genie's cleaned replies, **off by default**, with a **Stop** button while speaking. Never reads IDs or tool traces.
+  - Excluded `**/*.test.ts` in `apps/web/tsconfig.json`; added `apps/web/src/lib/speech.test.ts` (`node --test`, 4/4 tests passed).
 
-### What is left (for Module 9)
-- Waiting for user review and `APPROVED` reply before marking Module 9 `DONE` and moving to Module 10.
+### What is left (for Module 10)
+- Waiting for user review and `APPROVED` reply before marking Module 10 `DONE` and moving to Module 11 (Ship / README / ARCHITECTURE.md).
 - Deploy `@twiggy/web` to Vercel (when ready):
   - Root Directory: `apps/web`, Framework: Next.js, Env: `NEXT_PUBLIC_API_URL=https://<render-service>.onrender.com`
   - On Render: set `GEMINI_MODEL=gemini-3.5-flash-lite`, `GOOGLE_GENERATIVE_AI_API_KEY` (secret), and `WEB_ALLOWED_ORIGINS=https://<vercel-app>.vercel.app,http://localhost:3000`.

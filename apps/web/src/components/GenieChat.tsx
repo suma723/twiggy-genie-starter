@@ -11,6 +11,16 @@ import {
   type UsualSuggestionResponse,
   type WeatherSuggestionResponse,
 } from "../lib/api";
+import {
+  createSpeechRecognition,
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  SPEECH_LANGUAGES,
+  speakText,
+  stopSpeaking,
+  type BrowserSpeechRecognition,
+  type SpeechLanguage,
+} from "../lib/speech";
 import { useSession } from "../lib/session";
 import { CartPanel } from "./CartPanel";
 
@@ -104,7 +114,108 @@ export function GenieChat() {
   const [usualDismissed, setUsualDismissed] = useState(false);
   const [suggestionUsed, setSuggestionUsed] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
+  const [sttSupported, setSttSupported] = useState(false);
+  const [ttsSupported, setTtsSupported] = useState(false);
+  const [speechLang, setSpeechLang] = useState<SpeechLanguage>("en-IN");
+  const [isListening, setIsListening] = useState(false);
+  const [speakReplies, setSpeakReplies] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const speakRepliesRef = useRef(false);
+  const speechLangRef = useRef<SpeechLanguage>("en-IN");
+
+  useEffect(() => {
+    speakRepliesRef.current = speakReplies;
+    if (!speakReplies) {
+      stopSpeaking();
+      setIsSpeaking(false);
+    }
+  }, [speakReplies]);
+
+  useEffect(() => {
+    speechLangRef.current = speechLang;
+  }, [speechLang]);
+
+  useEffect(() => {
+    setSttSupported(isSpeechRecognitionSupported());
+    setTtsSupported(isSpeechSynthesisSupported());
+    return () => {
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
+      stopSpeaking();
+    };
+  }, []);
+
+  const readReplyAloud = useCallback((replyText: string) => {
+    if (!speakRepliesRef.current) return;
+    speakText(replyText, speechLangRef.current, {
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+    });
+  }, []);
+
+  function handleMicToggle() {
+    setVoiceNote(null);
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const recognition = createSpeechRecognition(speechLang);
+    if (!recognition) {
+      setSttSupported(false);
+      return;
+    }
+
+    recognitionRef.current = recognition;
+    setIsListening(true);
+
+    recognition.onresult = (event) => {
+      const chunks: string[] = [];
+      for (let i = 0; i < event.results.length; i++) {
+        const transcript = event.results[i]?.[0]?.transcript?.trim();
+        if (transcript) chunks.push(transcript);
+      }
+      const text = chunks.join(" ").trim();
+      if (text) {
+        // Fill input only — user always presses Send (never auto-orders or auto-sends).
+        setInput(text);
+        setVoiceNote("Voice captured. Review it and press Send.");
+      }
+    };
+
+    recognition.onerror = (event) => {
+      setIsListening(false);
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setVoiceNote("Microphone permission denied.");
+      } else if (event.error === "no-speech") {
+        setVoiceNote("No speech detected. Try again.");
+      } else if (event.error !== "aborted") {
+        setVoiceNote("Could not capture voice. Try again.");
+      }
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      recognitionRef.current = null;
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      recognitionRef.current = null;
+      setVoiceNote("Could not start microphone.");
+    }
+  }
+
+  function handleStopSpeaking() {
+    stopSpeaking();
+    setIsSpeaking(false);
+  }
 
   const refreshCart = useCallback(async () => {
     if (!token) return;
@@ -372,13 +483,13 @@ export function GenieChat() {
             event.result &&
             typeof event.result.reply === "string"
           ) {
+            const finalReply = cleanDisplayText(event.result.reply);
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantId
-                  ? { ...m, content: cleanDisplayText(event.result!.reply!) }
-                  : m,
+                m.id === assistantId ? { ...m, content: finalReply } : m,
               ),
             );
+            readReplyAloud(finalReply);
           }
         }
       }
@@ -410,6 +521,7 @@ export function GenieChat() {
     const text = input.trim();
     if (!text) return;
     setInput("");
+    setVoiceNote(null);
     await sendChatText(text);
   }
 
@@ -447,17 +559,19 @@ export function GenieChat() {
           messages: history,
         }),
       });
+      const cleanReply = cleanDisplayText(data.reply || "Done.");
       setPending(data.pending_confirmation ?? null);
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          content: cleanDisplayText(data.reply || "Done."),
+          content: cleanReply,
           toolTrace: data.tool_trace ?? [],
           metrics: data.metrics,
         },
       ]);
+      readReplyAloud(cleanReply);
     } catch (err) {
       setBannerError(
         err instanceof Error ? err.message : "Confirmation failed.",
@@ -793,6 +907,56 @@ export function GenieChat() {
               </div>
             )}
 
+            {(sttSupported || ttsSupported) && (
+              <div className="voice-toolbar" role="group" aria-label="Voice controls">
+                <select
+                  className="voice-lang-select"
+                  value={speechLang}
+                  onChange={(e) => setSpeechLang(e.target.value as SpeechLanguage)}
+                  aria-label="Voice language"
+                  disabled={busy || isListening}
+                >
+                  {SPEECH_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+
+                {ttsSupported && (
+                  <>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${
+                        speakReplies ? "btn-primary" : "btn-outline"
+                      }`}
+                      aria-pressed={speakReplies}
+                      onClick={() => setSpeakReplies((prev) => !prev)}
+                    >
+                      {speakReplies ? "Speaker: On" : "Speaker: Off"}
+                    </button>
+
+                    {isSpeaking && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={handleStopSpeaking}
+                        aria-label="Stop speaking"
+                      >
+                        Stop
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {voiceNote && (
+                  <span className="muted" style={{ fontSize: "0.78rem" }}>
+                    {voiceNote}
+                  </span>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="chat-composer-form">
               <input
                 type="text"
@@ -803,6 +967,20 @@ export function GenieChat() {
                 disabled={busy}
                 aria-label="Message Twiggy Genie"
               />
+              {sttSupported && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${
+                    isListening ? "btn-danger" : "btn-outline"
+                  }`}
+                  onClick={handleMicToggle}
+                  disabled={busy}
+                  aria-pressed={isListening}
+                  aria-label={isListening ? "Stop listening" : "Speak message"}
+                >
+                  {isListening ? "Stop mic" : "Mic"}
+                </button>
+              )}
               <button
                 type="submit"
                 className="btn btn-primary"
