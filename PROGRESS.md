@@ -1,6 +1,6 @@
 # Progress
 
-Current module: 9
+Current module: 10
 
 | # | Module | Status |
 |---|---|---|
@@ -12,8 +12,8 @@ Current module: 9
 | 6 | Genie agent | DONE |
 | 7 | Web UI | DONE |
 | 8 | Evals | DONE |
-| 9 | Memory and tracking | REVIEW |
-| 10 | Bonus | TODO |
+| 9 | Memory and tracking | DONE |
+| 10 | Bonus | IN PROGRESS |
 | 11 | Ship | TODO |
 
 Status values: TODO, IN PROGRESS, REVIEW, DONE
