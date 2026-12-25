@@ -5,6 +5,8 @@ import type { CartData } from "../lib/api";
 interface CartPanelProps {
   cart: CartData | null;
   busy: boolean;
+  open?: boolean;
+  onClose?: () => void;
   onSetQuantity: (dishId: string, quantity: number) => void;
   onPreviewRequest: () => void;
 }
@@ -12,55 +14,66 @@ interface CartPanelProps {
 export function CartPanel({
   cart,
   busy,
+  open = false,
+  onClose,
   onSetQuantity,
   onPreviewRequest,
 }: CartPanelProps) {
   const items = cart?.items ?? [];
 
   return (
-    <aside className="card" aria-label="Live cart">
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "0.75rem",
-        }}
-      >
-        <h2 style={{ fontSize: "1.1rem" }}>Your cart</h2>
-        {cart && cart.eta_minutes !== null && (
-          <span className="badge badge-orange">ETA {cart.eta_minutes} min</span>
+    <aside
+      className={`chat-cart-panel ${open ? "is-open" : ""}`}
+      aria-label="Live cart"
+    >
+      <div className="cart-panel-header">
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <h2 style={{ fontSize: "1.08rem" }}>Your cart</h2>
+          {cart && cart.eta_minutes !== null && (
+            <span className="badge badge-orange">ETA {cart.eta_minutes} min</span>
+          )}
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm cart-close-btn"
+            onClick={onClose}
+            aria-label="Close cart"
+          >
+            Close
+          </button>
         )}
       </div>
 
-      {cart?.restaurant && (
-        <p className="muted" style={{ margin: "0 0 0.65rem", fontSize: "0.86rem" }}>
-          From <strong>{cart.restaurant.name}</strong> ({cart.restaurant.cuisine})
-        </p>
-      )}
+      <div className="cart-panel-meta">
+        {cart?.restaurant && (
+          <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
+            From <strong>{cart.restaurant.name}</strong> ({cart.restaurant.cuisine})
+          </p>
+        )}
 
-      {cart && cart.excluded_allergens.length > 0 && (
-        <div
-          className="alert-warning"
-          style={{ marginBottom: "0.75rem", fontSize: "0.8rem" }}
-        >
-          Avoiding in this cart: {cart.excluded_allergens.join(", ")}
-        </div>
-      )}
+        {cart && cart.excluded_allergens.length > 0 && (
+          <div className="alert-warning" style={{ fontSize: "0.8rem", padding: "0.55rem 0.7rem" }}>
+            Avoiding in this cart: {cart.excluded_allergens.join(", ")}
+          </div>
+        )}
+      </div>
 
-      {items.length === 0 ? (
-        <p className="muted" style={{ margin: "0.5rem 0 0", fontSize: "0.9rem" }}>
-          Your cart is empty. Ask Genie for something tasty!
-        </p>
-      ) : (
-        <>
+      <div className="cart-panel-body">
+        {items.length === 0 ? (
+          <div className="cart-empty">
+            <p className="muted" style={{ margin: 0, fontSize: "0.9rem" }}>
+              Your cart is empty. Ask Genie for something tasty!
+            </p>
+          </div>
+        ) : (
           <ul
             style={{
               listStyle: "none",
               padding: 0,
-              margin: "0 0 0.85rem",
+              margin: 0,
               display: "grid",
-              gap: "0.6rem",
+              gap: "0.7rem",
             }}
           >
             {items.map((item) => (
@@ -68,9 +81,9 @@ export function CartPanel({
                 key={item.dish_id}
                 style={{
                   borderBottom: "1px solid var(--border)",
-                  paddingBottom: "0.55rem",
+                  paddingBottom: "0.65rem",
                   display: "grid",
-                  gap: "0.3rem",
+                  gap: "0.35rem",
                 }}
               >
                 <div
@@ -82,7 +95,9 @@ export function CartPanel({
                   }}
                 >
                   <span style={{ fontWeight: 600 }}>{item.name}</span>
-                  <span>₹{item.line_total}</span>
+                  <span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+                    ₹{item.line_total}
+                  </span>
                 </div>
                 <div
                   style={{
@@ -132,31 +147,32 @@ export function CartPanel({
               </li>
             ))}
           </ul>
+        )}
+      </div>
 
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              fontWeight: 700,
-              fontSize: "1rem",
-              marginBottom: "0.75rem",
-            }}
-          >
-            <span>Total</span>
-            <span>₹{cart?.total ?? 0}</span>
-          </div>
+      <div className="cart-panel-footer">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            fontWeight: 700,
+            fontSize: "1.02rem",
+          }}
+        >
+          <span>Total</span>
+          <span>₹{cart?.total ?? 0}</span>
+        </div>
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: "100%" }}
-            disabled={busy}
-            onClick={onPreviewRequest}
-          >
-            Ask Genie to preview order
-          </button>
-        </>
-      )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ width: "100%" }}
+          disabled={busy || items.length === 0}
+          onClick={onPreviewRequest}
+        >
+          Ask Genie to preview order
+        </button>
+      </div>
     </aside>
   );
 }

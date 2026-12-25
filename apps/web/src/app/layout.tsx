@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Poppins } from "next/font/google";
 import type { ReactNode } from "react";
-import { AppHeader } from "../components/AppHeader";
+import { AppShell } from "../components/AppShell";
 import { SessionProvider } from "../lib/session";
 import "./globals.css";
 
@@ -27,8 +27,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
       <body>
         <SessionProvider>
-          <AppHeader />
-          <main className="page-shell">{children}</main>
+          <AppShell>{children}</AppShell>
         </SessionProvider>
       </body>
     </html>

@@ -71,6 +71,21 @@ interface UiMessage {
 
 const CLIENT_CHAT_TIMEOUT_MS = 35_000;
 
+const EXAMPLE_PROMPTS = [
+  {
+    label: "English",
+    text: "Something spicy under ₹300",
+  },
+  {
+    label: "Hinglish",
+    text: "Koi acchi biryani dikhao, no peanuts",
+  },
+  {
+    label: "Tenglish",
+    text: "Quick dinner recommend cheyyi",
+  },
+] as const;
+
 export function GenieChat() {
   const router = useRouter();
   const { ready, token, profile } = useSession();
@@ -84,6 +99,7 @@ export function GenieChat() {
   const [weatherData, setWeatherData] =
     useState<WeatherSuggestionResponse | null>(null);
   const [suggestionUsed, setSuggestionUsed] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const refreshCart = useCallback(async () => {
@@ -134,11 +150,12 @@ export function GenieChat() {
   }, [token, refreshCart, refreshPendingState]);
 
   useEffect(() => {
+    if (messages.length === 0 && !pending) return;
     scrollRef.current?.scrollTo({
       top: scrollRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [messages]);
+  }, [messages, pending]);
 
   async function sendChatText(text: string) {
     const trimmed = text.trim();
@@ -373,60 +390,78 @@ export function GenieChat() {
 
   if (!ready || !token || !profile) {
     return (
-      <div className="card">
-        <p className="muted" style={{ margin: 0 }}>
-          Loading Twiggy Genie...
-        </p>
+      <div className="chat-page">
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "2rem",
+          }}
+        >
+          <p className="muted" style={{ margin: 0 }}>
+            Loading Twiggy Genie...
+          </p>
+        </div>
       </div>
     );
   }
 
   const suggestion = weatherData?.suggestion ?? null;
+  const cartCount = (cart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-end",
-          flexWrap: "wrap",
-          gap: "0.5rem",
-        }}
-      >
-        <div>
-          <h1 style={{ fontSize: "1.55rem" }}>Order with Genie</h1>
-          <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.88rem" }}>
-            {profile.city} · {profile.diet}
-            {profile.allergens.length > 0
-              ? ` · avoiding ${profile.allergens.join(", ")}`
-              : ""}
-            {profile.default_budget !== null
-              ? ` · budget ₹${profile.default_budget}`
-              : ""}
-          </p>
-        </div>
-        <span className="badge badge-orange">
-          English · Hinglish · Tenglish
-        </span>
-      </div>
+    <div className="chat-page">
+      <div className="chat-main">
+        <div className="chat-topbar">
+          <div className="chat-topbar-meta">
+            <span>{profile.city}</span>
+            <span aria-hidden="true">·</span>
+            <span>{profile.diet}</span>
+            {profile.allergens.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>avoiding {profile.allergens.join(", ")}</span>
+              </>
+            )}
+            {profile.default_budget !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>budget ₹{profile.default_budget}</span>
+              </>
+            )}
+          </div>
 
-      {bannerError && (
-        <div role="alert" className="alert-error">
-          {cleanDisplayText(bannerError)}
+          <div className="chat-topbar-actions">
+            <span className="badge badge-orange chat-lang-badge">
+              English · Hinglish · Tenglish
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm cart-toggle-btn"
+              onClick={() => setCartOpen(true)}
+              aria-label={`Open cart (${cartCount} items)`}
+            >
+              Cart{cartCount > 0 ? ` (${cartCount})` : ""}
+            </button>
+          </div>
         </div>
-      )}
 
-      <div className="chat-layout">
-        <section style={{ display: "grid", gap: "0.75rem" }}>
-          <div className="chat-messages" ref={scrollRef}>
+        <div className="chat-scroll" ref={scrollRef}>
+          <div className={`chat-column ${messages.length === 0 ? "is-empty" : ""}`}>
             {messages.length === 0 && (
-              <div style={{ display: "grid", gap: "0.75rem" }}>
-                <p style={{ margin: 0, fontSize: "0.95rem" }}>
-                  Hi! Tell me what you&apos;re craving in {profile.city}. I&apos;ll
-                  respect your diet and allergies, preview the cart, and wait for
-                  your &ldquo;yes&rdquo; before placing any order.
-                </p>
+              <div className="chat-welcome">
+                <div style={{ textAlign: "center", display: "grid", gap: "0.45rem" }}>
+                  <h1 className="chat-welcome-title font-heading">
+                    What are you craving today?
+                  </h1>
+                  <p className="muted chat-welcome-subtitle">
+                    Tell me what you want in {profile.city}. I&apos;ll respect your
+                    diet and allergies, preview the cart, and wait for your
+                    &ldquo;yes&rdquo; before placing any order.
+                  </p>
+                </div>
 
                 {suggestion && !suggestionUsed && (
                   <button
@@ -440,7 +475,7 @@ export function GenieChat() {
                   >
                     <span
                       style={{
-                        fontSize: "0.78rem",
+                        fontSize: "0.75rem",
                         fontWeight: 700,
                         color: "var(--accent)",
                         textTransform: "uppercase",
@@ -457,6 +492,21 @@ export function GenieChat() {
                     </span>
                   </button>
                 )}
+
+                <div className="example-grid" aria-label="Example prompts">
+                  {EXAMPLE_PROMPTS.map((ex) => (
+                    <button
+                      key={ex.text}
+                      type="button"
+                      className="example-card"
+                      disabled={busy}
+                      onClick={() => void sendChatText(ex.text)}
+                    >
+                      <span className="example-label">{ex.label}</span>
+                      <span className="example-text">&ldquo;{ex.text}&rdquo;</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -509,96 +559,121 @@ export function GenieChat() {
                 )}
               </div>
             ))}
+
+            {pending && (
+              <div className="preview-card">
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: "0.45rem",
+                    gap: "0.5rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <strong className="font-heading">
+                    Order preview — {pending.preview.restaurant.name}
+                  </strong>
+                  <span className="badge badge-orange">
+                    ETA {pending.preview.eta_minutes} min
+                  </span>
+                </div>
+                <ul
+                  style={{
+                    margin: "0 0 0.55rem",
+                    paddingLeft: "1.15rem",
+                    fontSize: "0.9rem",
+                  }}
+                >
+                  {pending.preview.items.map((item) => (
+                    <li key={item.dish_id}>
+                      {item.quantity} × {item.name} — ₹{item.line_total}
+                    </li>
+                  ))}
+                </ul>
+                <div style={{ fontSize: "0.92rem", marginBottom: "0.65rem" }}>
+                  Total: <strong>₹{pending.total}</strong>
+                  {pending.over_budget && pending.budget_limit !== null && (
+                    <div className="alert-error" style={{ marginTop: "0.4rem" }}>
+                      Over your ₹{pending.budget_limit} budget by ₹
+                      {pending.over_budget_by}.
+                    </div>
+                  )}
+                  {pending.requires_high_value && (
+                    <div className="alert-warning" style={{ marginTop: "0.4rem" }}>
+                      Total exceeds ₹2,000 — requires a second confirmation.
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  disabled={busy}
+                  onClick={handleConfirmButton}
+                >
+                  {pending.stage === "AWAITING_EXTRA_CONFIRM"
+                    ? `Confirm again & place ₹${pending.total} order`
+                    : `Yes, place order (₹${pending.total})`}
+                </button>
+              </div>
+            )}
           </div>
+        </div>
 
-          {pending && (
-            <div className="preview-card">
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: "0.45rem",
-                  gap: "0.5rem",
-                  flexWrap: "wrap",
-                }}
-              >
-                <strong className="font-heading">
-                  Order preview — {pending.preview.restaurant.name}
-                </strong>
-                <span className="badge badge-orange">
-                  ETA {pending.preview.eta_minutes} min
-                </span>
+        <div className="chat-composer-dock">
+          <div className="chat-composer-inner">
+            {bannerError && (
+              <div role="alert" className="alert-error" style={{ padding: "0.55rem 0.8rem" }}>
+                {cleanDisplayText(bannerError)}
               </div>
-              <ul
-                style={{
-                  margin: "0 0 0.55rem",
-                  paddingLeft: "1.15rem",
-                  fontSize: "0.9rem",
-                }}
-              >
-                {pending.preview.items.map((item) => (
-                  <li key={item.dish_id}>
-                    {item.quantity} × {item.name} — ₹{item.line_total}
-                  </li>
-                ))}
-              </ul>
-              <div style={{ fontSize: "0.92rem", marginBottom: "0.65rem" }}>
-                Total: <strong>₹{pending.total}</strong>
-                {pending.over_budget && pending.budget_limit !== null && (
-                  <div className="alert-error" style={{ marginTop: "0.4rem" }}>
-                    Over your ₹{pending.budget_limit} budget by ₹
-                    {pending.over_budget_by}.
-                  </div>
-                )}
-                {pending.requires_high_value && (
-                  <div className="alert-warning" style={{ marginTop: "0.4rem" }}>
-                    Total exceeds ₹2,000 — requires a second confirmation.
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                className="btn btn-success"
+            )}
+
+            <form onSubmit={handleSubmit} className="chat-composer-form">
+              <input
+                type="text"
+                className="chat-composer-input"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder='Ask Genie: "something spicy under ₹300, no peanuts"'
                 disabled={busy}
-                onClick={handleConfirmButton}
+                aria-label="Message Twiggy Genie"
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy || !input.trim()}
               >
-                {pending.stage === "AWAITING_EXTRA_CONFIRM"
-                  ? `Confirm again & place ₹${pending.total} order`
-                  : `Yes, place order (₹${pending.total})`}
+                {busy ? "..." : "Send"}
               </button>
-            </div>
-          )}
+            </form>
 
-          <form
-            onSubmit={handleSubmit}
-            style={{ display: "flex", gap: "0.5rem" }}
-          >
-            <input
-              type="text"
-              className="input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder='Try: "something spicy under ₹300, no peanuts"'
-              disabled={busy}
-            />
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy || !input.trim()}
-            >
-              {busy ? "..." : "Send"}
-            </button>
-          </form>
-        </section>
-
-        <CartPanel
-          cart={cart}
-          busy={busy}
-          onSetQuantity={handleSetQuantity}
-          onPreviewRequest={() => void sendChatText("preview my order")}
-        />
+            <p className="chat-composer-hint muted">
+              Genie checks diet, allergies &amp; budget — and never orders without your yes.
+            </p>
+          </div>
+        </div>
       </div>
+
+      {cartOpen && (
+        <div
+          className="cart-backdrop"
+          onClick={() => setCartOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <CartPanel
+        cart={cart}
+        busy={busy}
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        onSetQuantity={handleSetQuantity}
+        onPreviewRequest={() => {
+          setCartOpen(false);
+          void sendChatText("preview my order");
+        }}
+      />
     </div>
   );
 }
