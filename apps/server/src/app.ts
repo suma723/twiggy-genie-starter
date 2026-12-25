@@ -4,7 +4,10 @@ import {
 } from "@twiggy/core";
 import { getPool } from "@twiggy/db";
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import type pg from "pg";
+import type { LanguageModel } from "ai";
+import { createChatRoutes } from "./genie/route.js";
 import { createMcpRoute } from "./mcp/route.js";
 import type { RateLimitConfig } from "./middleware/rate-limit.js";
 import { createAuthRoutes } from "./routes/auth.js";
@@ -21,6 +24,13 @@ export interface CreateAppOptions {
     allowedHosts?: string[];
     allowedOrigins?: string | string[];
   };
+  genie?: {
+    mcpUrl?: string;
+    modelName?: string;
+    modelFactory?: (modelName: string) => LanguageModel;
+    onModelToolsPrepared?: (toolNames: string[]) => void;
+    webAllowedOrigins?: string | string[];
+  };
   rateLimits?: {
     signup?: RateLimitConfig;
     login?: RateLimitConfig;
@@ -30,10 +40,41 @@ export interface CreateAppOptions {
 
 const ONE_MINUTE_MS = 60 * 1000;
 
+function resolveWebAllowedOrigins(
+  override?: string | string[],
+): string | string[] {
+  if (override !== undefined) return override;
+  const raw = process.env.WEB_ALLOWED_ORIGINS?.trim();
+  if (!raw || raw === "*") return "*";
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length === 1 ? parts[0]! : parts;
+}
+
+function resolveInternalMcpUrl(override?: string): string {
+  if (override && override.trim().length > 0) return override.trim();
+  const envUrl = process.env.MCP_INTERNAL_URL?.trim();
+  if (envUrl) return envUrl;
+  const port = Number(process.env.PORT ?? 3001);
+  return `http://127.0.0.1:${port}/mcp`;
+}
+
 export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const getDb = () => options.pool ?? getPool();
   const getCommerce = () => createCommerceService(getDb(), options.commerce);
+
+  app.use(
+    "/api/*",
+    cors({
+      origin: resolveWebAllowedOrigins(options.genie?.webAllowedOrigins),
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowHeaders: ["Authorization", "Content-Type", "Accept"],
+      maxAge: 600,
+    }),
+  );
 
   app.get("/", (c) => {
     return c.json({
@@ -100,6 +141,22 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   app.route("/api/restaurants", commerceRoutes.restaurants);
   app.route("/api/cart", commerceRoutes.cart);
   app.route("/api/orders", commerceRoutes.orders);
+
+  app.route(
+    "/api/chat",
+    createChatRoutes({
+      getDb,
+      getGenieOptions: () => ({
+        pool: getDb(),
+        commerce: getCommerce(),
+        mcpUrl: resolveInternalMcpUrl(options.genie?.mcpUrl),
+        modelName: options.genie?.modelName,
+        now: options.commerce?.now,
+        modelFactory: options.genie?.modelFactory,
+        onModelToolsPrepared: options.genie?.onModelToolsPrepared,
+      }),
+    }),
+  );
 
   app.route(
     "/mcp",
