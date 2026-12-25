@@ -1,6 +1,6 @@
 # Progress
 
-Current module: 7
+Current module: 8
 
 | # | Module | Status |
 |---|---|---|
@@ -10,7 +10,7 @@ Current module: 7
 | 4 | Guardrails | DONE |
 | 5 | MCP server | DONE |
 | 6 | Genie agent | DONE |
-| 7 | Web UI | REVIEW |
+| 7 | Web UI | DONE |
 | 8 | Evals | TODO |
 | 9 | Memory and tracking | TODO |
 | 10 | Bonus | TODO |
@@ -21,8 +21,8 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
 ## Handoff notes
 
 ### What works
-- Modules 1–6 DONE (pushed through `1239e60`).
-- Module 7 **REVIEW**:
+- Modules 1–7 DONE (including full-width header, `100dvh` ChatGPT/Claude chat layout with `340px` right cart panel & mobile drawer, weather suggestion with past-order ranking, `30s` chat timeout, `gemini-3.5-flash-lite`, and multi-select `food_types` with migration `0004` & egg allergen blocking).
+- Ready to plan Module 8 (Evals).
   - Switched default `GEMINI_MODEL` to **`gemini-3.5-flash-lite`** everywhere (`.env.example`, `apps/server/src/genie/agent.ts`, `genie.test.ts`, Render notes).
   - Added **30s chat timeout** (`DEFAULT_CHAT_TIMEOUT_MS = 30_000` in `agent.ts` with `AbortController` + `LLM_TIMEOUT` classification; 35s client `AbortController` in `GenieChat.tsx`). Never places or duplicates an order on timeout.
   - Added authenticated `GET /api/suggestions/weather` (`apps/server/src/routes/suggestions.ts`): reads Open-Meteo for the user's profile `lat`/`lng` (3s timeout), filters strictly through `commerce.searchRestaurants(userId, ...)` (city, open hours, diet, allergies, saved `exclude_allergens`, dislikes, budget), **ranks past-ordered dishes first** (non-cancelled orders, higher frequency first, then biryani bonus on cold/rain, rating, ETA). Gracefully returns `{ weather: null, suggestion: null }` on Open-Meteo failure or when `suggestions_enabled` is false.
@@ -38,9 +38,9 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
   - Verified standalone Vercel build: `cd apps/web && pnpm.cmd build` (all 6 routes prerendered).
   - `pnpm.cmd typecheck` passes across all packages; `pnpm.cmd test` passes: **13 test files / 59 tests** (`packages/db` 7, `packages/core` 18, `apps/server` 34 incl. `food-types.test.ts` 2, `genie.test.ts` 7, `suggestions.test.ts` 3).
 
-### What is left (for Module 7)
-- Waiting for user review and `APPROVED` reply before marking Module 7 `DONE`, committing, pushing, and moving to Module 8.
-- Deploy `@twiggy/web` to Vercel (after approval):
+### What is left (for Module 8)
+- Plan Module 8 (Evals) and wait for `"go"`.
+- Deploy `@twiggy/web` to Vercel (when ready):
   - Root Directory: `apps/web`, Framework: Next.js, Env: `NEXT_PUBLIC_API_URL=https://<render-service>.onrender.com`
   - On Render: set `GEMINI_MODEL=gemini-3.5-flash-lite`, `GOOGLE_GENERATIVE_AI_API_KEY` (secret), and `WEB_ALLOWED_ORIGINS=https://<vercel-app>.vercel.app,http://localhost:3000`.
 
