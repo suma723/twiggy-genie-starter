@@ -3,8 +3,11 @@ import {
   AllergenSchema,
   CitySchema,
   DietSchema,
+  FoodTypeSchema,
   type Allergen,
   type City,
+  type Diet,
+  type FoodType,
 } from "./dataset.js";
 
 const CITY_LOOKUP: Record<string, City> = {
@@ -103,6 +106,39 @@ export const PasswordSchema = z
   .min(8, "Password must be at least 8 characters.")
   .max(128);
 
+const FOOD_TYPE_ORDER: readonly FoodType[] = ["veg", "egg", "nonveg", "jain"];
+
+export const FoodTypesSchema = z
+  .array(FoodTypeSchema)
+  .min(1, "Select at least one food type.")
+  .transform((items) => {
+    const unique = new Set<FoodType>(items);
+    return FOOD_TYPE_ORDER.filter((t) => unique.has(t));
+  })
+  .refine((items) => !(items.includes("jain") && items.length > 1), {
+    message: "Jain cannot be combined with Veg, Egg, or Non-veg.",
+  });
+
+export function dietFromFoodTypes(foodTypes: readonly FoodType[]): Diet {
+  if (foodTypes.includes("jain")) return "jain";
+  if (foodTypes.includes("nonveg")) return "nonveg";
+  if (foodTypes.includes("egg")) return "eggetarian";
+  return "veg";
+}
+
+export function foodTypesFromDiet(diet: Diet): FoodType[] {
+  switch (diet) {
+    case "jain":
+      return ["jain"];
+    case "veg":
+      return ["veg"];
+    case "eggetarian":
+      return ["veg", "egg"];
+    case "nonveg":
+      return ["veg", "egg", "nonveg"];
+  }
+}
+
 export const SignupRequestSchema = z
   .object({
     email: EmailSchema,
@@ -112,6 +148,7 @@ export const SignupRequestSchema = z
     lat: z.number().finite().min(-90).max(90).optional(),
     lng: z.number().finite().min(-180).max(180).optional(),
     diet: DietSchema.optional().default("veg"),
+    food_types: FoodTypesSchema.nullable().optional(),
     allergens: NormalizedAllergenListSchema.optional().default([]),
     dislikes: DislikesSchema.optional().default([]),
     default_budget: PositiveBudgetSchema.nullable().optional().default(null),
@@ -136,6 +173,7 @@ export const ProfileSchema = z.object({
   lat: z.number(),
   lng: z.number(),
   diet: DietSchema,
+  food_types: FoodTypesSchema.nullable().optional(),
   allergens: z.array(AllergenSchema),
   dislikes: z.array(z.string()),
   default_budget: z.number().int().positive().nullable(),
@@ -151,6 +189,7 @@ export const UpdateProfileRequestSchema = z
     lat: z.number().finite().min(-90).max(90).optional(),
     lng: z.number().finite().min(-180).max(180).optional(),
     diet: DietSchema.optional(),
+    food_types: FoodTypesSchema.nullable().optional(),
     allergens: NormalizedAllergenListSchema.optional(),
     dislikes: DislikesSchema.optional(),
     default_budget: PositiveBudgetSchema.nullable().optional(),

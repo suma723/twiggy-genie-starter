@@ -6,6 +6,7 @@ import {
   API_BASE,
   apiFetch,
   cleanDisplayText,
+  formatFoodPreference,
   type CartData,
   type WeatherSuggestionResponse,
 } from "../lib/api";
@@ -418,7 +419,7 @@ export function GenieChat() {
           <div className="chat-topbar-meta">
             <span>{profile.city}</span>
             <span aria-hidden="true">·</span>
-            <span>{profile.diet}</span>
+            <span>{formatFoodPreference(profile)}</span>
             {profile.allergens.length > 0 && (
               <>
                 <span aria-hidden="true">·</span>

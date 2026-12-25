@@ -1,14 +1,17 @@
 import {
   AllergenSchema,
+  FoodTypeSchema,
   VegTypeSchema,
   type Allergen,
   type Diet,
+  type FoodType,
   type Profile,
 } from "@twiggy/shared";
 import { normalizeSearchText, stripDishSuffix } from "./query-match.js";
 
 const KNOWN_ALLERGENS = new Set<string>(AllergenSchema.options);
 const KNOWN_VEG_TYPES = new Set<string>(VegTypeSchema.options);
+const KNOWN_FOOD_TYPES = new Set<string>(FoodTypeSchema.options);
 
 export interface GuardrailDishInput {
   id: string;
@@ -158,12 +161,99 @@ export function checkAllergens(
   return { allowed: true };
 }
 
+/**
+ * Fail-closed check for explicit multi-select food_types (Veg / Egg / Non-veg, or exclusive Jain).
+ * Allows only the selected veg_type values (and jain_friendly=true when food_types is ["jain"]).
+ */
+export function checkFoodTypes(
+  dish: Pick<GuardrailDishInput, "id" | "name" | "veg_type" | "jain_friendly">,
+  foodTypes: readonly FoodType[],
+): GuardrailResult {
+  if (!Array.isArray(foodTypes) || foodTypes.length === 0) {
+    return {
+      allowed: false,
+      code: "DIET_BLOCKED",
+      message: `Dish ${dish.id} (${dish.name}) is blocked because no food types are selected.`,
+      details: { dish_id: dish.id, reason: "EMPTY_FOOD_TYPES" },
+    };
+  }
+
+  for (const ft of foodTypes) {
+    if (typeof ft !== "string" || !KNOWN_FOOD_TYPES.has(ft)) {
+      return {
+        allowed: false,
+        code: "DIET_BLOCKED",
+        message: `Dish ${dish.id} (${dish.name}) is blocked due to unknown food type policy.`,
+        details: { dish_id: dish.id, reason: "UNKNOWN_FOOD_TYPE_POLICY" },
+      };
+    }
+  }
+
+  const hasJain = foodTypes.includes("jain");
+  if (hasJain && foodTypes.length > 1) {
+    return {
+      allowed: false,
+      code: "DIET_BLOCKED",
+      message: `Dish ${dish.id} (${dish.name}) is blocked due to invalid Jain food type combination.`,
+      details: { dish_id: dish.id, reason: "INVALID_FOOD_TYPES" },
+    };
+  }
+
+  if (typeof dish.veg_type !== "string" || !KNOWN_VEG_TYPES.has(dish.veg_type)) {
+    return {
+      allowed: false,
+      code: "DIET_BLOCKED",
+      message: `Dish ${dish.id} (${dish.name}) has unknown diet metadata and is blocked for safety.`,
+      details: { dish_id: dish.id, food_types: foodTypes, reason: "UNKNOWN_DIET_DATA" },
+    };
+  }
+
+  if (hasJain) {
+    if (dish.veg_type !== "veg" || dish.jain_friendly !== true) {
+      return {
+        allowed: false,
+        code: "DIET_BLOCKED",
+        message: `Dish ${dish.id} (${dish.name}) is not allowed for a Jain diet.`,
+        details: {
+          dish_id: dish.id,
+          food_types: foodTypes,
+          veg_type: dish.veg_type,
+          jain_friendly: dish.jain_friendly,
+        },
+      };
+    }
+    return { allowed: true };
+  }
+
+  if (!foodTypes.includes(dish.veg_type as FoodType)) {
+    return {
+      allowed: false,
+      code: "DIET_BLOCKED",
+      message: `Dish ${dish.id} (${dish.name}) (${dish.veg_type}) is not in your selected food types (${foodTypes.join(", ")}).`,
+      details: {
+        dish_id: dish.id,
+        food_types: foodTypes,
+        veg_type: dish.veg_type,
+      },
+    };
+  }
+
+  return { allowed: true };
+}
+
 export function checkDishAllowed(
   dish: GuardrailDishInput,
-  profile: Pick<Profile, "diet" | "allergens">,
+  profile: Pick<Profile, "diet" | "allergens"> & {
+    food_types?: Profile["food_types"];
+  },
   extraExcludedAllergens: readonly string[] = [],
 ): GuardrailResult {
-  const dietResult = checkDiet(dish, profile.diet);
+  const hasFoodTypes =
+    profile.food_types !== undefined && profile.food_types !== null;
+
+  const dietResult = hasFoodTypes
+    ? checkFoodTypes(dish, profile.food_types!)
+    : checkDiet(dish, profile.diet);
   if (!dietResult.allowed) return dietResult;
 
   for (const raw of [...(profile.allergens ?? []), ...extraExcludedAllergens]) {
@@ -177,9 +267,14 @@ export function checkDishAllowed(
     }
   }
 
+  // When explicit food_types are set and "egg" is NOT selected, also block the egg allergen.
+  const implicitAllergens =
+    hasFoodTypes && !profile.food_types!.includes("egg") ? (["egg"] as const) : [];
+
   const activeAllergens = mergeAllergens(
     profile.allergens,
     extraExcludedAllergens,
+    implicitAllergens,
   );
   return checkAllergens(dish, activeAllergens);
 }

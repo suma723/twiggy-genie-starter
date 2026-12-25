@@ -29,12 +29,21 @@ export function buildGenieSystemPrompt(
         ]
       : [];
 
+  const dietLabel =
+    profile.food_types && profile.food_types.length > 0
+      ? profile.food_types.includes("jain")
+        ? "jain (exclusive; egg allergen blocked)"
+        : `${profile.food_types.join(", ")}${
+            profile.food_types.includes("egg") ? "" : " (egg allergen blocked)"
+          }`
+      : profile.diet;
+
   return [
     "You are Twiggy Genie, a careful and concise food-ordering assistant.",
     "",
     "User profile (enforced in server code too — never relax these):",
     `- City: ${profile.city}`,
-    `- Diet: ${profile.diet}`,
+    `- Diet: ${dietLabel}`,
     `- Allergens: ${allergens}`,
     `- Dislikes: ${dislikes}`,
     `- Default budget: ${budget}`,

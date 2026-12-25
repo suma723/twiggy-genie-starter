@@ -5,12 +5,14 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   ALLERGENS,
   CITIES,
-  DIETS,
   apiFetch,
+  dietFromFoodTypes,
+  foodTypesFromDiet,
   type ApiTokenMeta,
-  type Diet,
+  type FoodType,
   type Profile,
 } from "../../lib/api";
+import { FoodTypeSelector } from "../../components/FoodTypeSelector";
 import { useSession } from "../../lib/session";
 
 export default function ProfilePage() {
@@ -19,7 +21,7 @@ export default function ProfilePage() {
 
   const [city, setCity] = useState("Bengaluru");
   const [address, setAddress] = useState("");
-  const [diet, setDiet] = useState<Diet>("veg");
+  const [foodTypes, setFoodTypes] = useState<FoodType[]>(["veg"]);
   const [allergens, setAllergens] = useState<string[]>([]);
   const [dislikesText, setDislikesText] = useState("");
   const [budget, setBudget] = useState("");
@@ -41,7 +43,11 @@ export default function ProfilePage() {
     if (!profile) return;
     setCity(profile.city);
     setAddress(profile.address);
-    setDiet(profile.diet);
+    setFoodTypes(
+      profile.food_types && profile.food_types.length > 0
+        ? profile.food_types
+        : foodTypesFromDiet(profile.diet),
+    );
     setAllergens(profile.allergens);
     setDislikesText(profile.dislikes.join(", "));
     setBudget(
@@ -100,7 +106,8 @@ export default function ProfilePage() {
         body: JSON.stringify({
           city,
           address,
-          diet,
+          diet: dietFromFoodTypes(foodTypes),
+          food_types: foodTypes,
           allergens,
           dislikes,
           default_budget: parsedBudget,
@@ -179,45 +186,23 @@ export default function ProfilePage() {
         className="card"
         style={{ display: "grid", gap: "0.9rem" }}
       >
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-            gap: "0.75rem",
-          }}
-        >
-          <div className="field">
-            <label htmlFor="profile-city">City</label>
-            <select
-              id="profile-city"
-              className="select"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-            >
-              {CITIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <label htmlFor="profile-diet">Diet</label>
-            <select
-              id="profile-diet"
-              className="select"
-              value={diet}
-              onChange={(e) => setDiet(e.target.value as Diet)}
-            >
-              {DIETS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="field">
+          <label htmlFor="profile-city">City</label>
+          <select
+            id="profile-city"
+            className="select"
+            value={city}
+            onChange={(e) => setCity(e.target.value)}
+          >
+            {CITIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
         </div>
+
+        <FoodTypeSelector value={foodTypes} onChange={setFoodTypes} />
 
         <div className="field">
           <label htmlFor="profile-address">Delivery address</label>

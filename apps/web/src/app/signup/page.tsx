@@ -6,12 +6,13 @@ import { useState, type FormEvent } from "react";
 import {
   ALLERGENS,
   CITIES,
-  DIETS,
   apiFetch,
+  dietFromFoodTypes,
   type AuthUser,
-  type Diet,
+  type FoodType,
   type Profile,
 } from "../../lib/api";
+import { FoodTypeSelector } from "../../components/FoodTypeSelector";
 import { useSession } from "../../lib/session";
 
 export default function SignupPage() {
@@ -22,7 +23,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [city, setCity] = useState<string>("Bengaluru");
   const [address, setAddress] = useState("");
-  const [diet, setDiet] = useState<Diet>("veg");
+  const [foodTypes, setFoodTypes] = useState<FoodType[]>(["veg"]);
   const [allergens, setAllergens] = useState<string[]>([]);
   const [budget, setBudget] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,7 +60,8 @@ export default function SignupPage() {
           password,
           city,
           address,
-          diet,
+          diet: dietFromFoodTypes(foodTypes),
+          food_types: foodTypes,
           allergens,
           default_budget: parsedBudget,
         }),
@@ -117,39 +119,23 @@ export default function SignupPage() {
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-            <div className="field">
-              <label htmlFor="signup-city">City</label>
-              <select
-                id="signup-city"
-                className="select"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-              >
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="signup-diet">Diet</label>
-              <select
-                id="signup-diet"
-                className="select"
-                value={diet}
-                onChange={(e) => setDiet(e.target.value as Diet)}
-              >
-                {DIETS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="field">
+            <label htmlFor="signup-city">City</label>
+            <select
+              id="signup-city"
+              className="select"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+            >
+              {CITIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </div>
+
+          <FoodTypeSelector value={foodTypes} onChange={setFoodTypes} />
 
           <div className="field">
             <label htmlFor="signup-address">Delivery address</label>

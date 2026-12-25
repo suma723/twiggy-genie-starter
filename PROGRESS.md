@@ -29,12 +29,14 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
   - `@twiggy/web` (zero workspace deps — builds cleanly standalone from `apps/web` for Vercel):
     - Warm orange + cream theme (`globals.css`), `Poppins` headings + `Inter` body (`layout.tsx` via `next/font/google`), rounded cards, persisted **light & dark mode** toggle.
     - `src/lib/api.ts` + `src/lib/session.tsx` + `src/components/AppHeader.tsx`.
-    - `/login` and `/signup` pages (diet incl. `eggetarian`, city, address, allergens, default budget).
-    - `/profile` page (edit city, address, diet incl. `eggetarian`, allergens, dislikes, default budget, weather suggestions toggle; MCP token create/copy-once/list/revoke).
-    - `/` chat page (`GenieChat.tsx` + `CartPanel.tsx`): one weather suggestion card on open (tapping sends plain chat message, never auto-orders), **live cart panel** beside chat on desktop and **below chat on phones**, readable collapsible tool trace (model/time/tokens inside only), clear `"Yes, place order"` button, no raw `**`, short `#XXXXXXXX` order numbers.
+    - `/login` and `/signup` pages (multi-select `Veg` / `Egg` / `Non-veg` with exclusive `Jain`, city, address, allergens, default budget).
+    - `/profile` page (edit city, address, multi-select `food_types` / exclusive `Jain`, allergens, dislikes, default budget, weather suggestions toggle; MCP token create/copy-once/list/revoke).
+    - `/` chat page (`AppShell.tsx` + `GenieChat.tsx` + `CartPanel.tsx`): full-screen `100dvh` ChatGPT/Claude layout with centred scrolling column, fixed bottom composer, full-height `340px` right cart panel (slide-over drawer opened by button on phones), welcome + weather suggestion + 3 clickable examples when empty, collapsible tool trace (model/time/tokens inside only), clear `"Yes, place order"` button, no raw `**`, short `#XXXXXXXX` order numbers.
+    - Full-width header (`AppHeader.tsx` + `globals.css`): logo far left, nav links + theme toggle + Log out far right, gap only in the middle.
+    - New optional `food_types` field (`packages/db/migrations/0004_profile_food_types.sql`, applied to main & test DBs) keeping legacy `diet` and `/api/eval/token` strict contract unchanged. Enforced in `packages/core/src/guardrails.ts` (only selected `veg_type` values; without `Egg`, also blocks `egg` allergen).
     - `/orders` page: status badges, **short `#XXXXXXXX` order numbers only**, Cancel button while `PLACED`/`ACCEPTED`, 15s refresh.
   - Verified standalone Vercel build: `cd apps/web && pnpm.cmd build` (all 6 routes prerendered).
-  - `pnpm.cmd typecheck` passes across all packages; `pnpm.cmd test` passes: **12 test files / 55 tests** (`packages/db` 7, `packages/core` 16, `apps/server` 32 incl. `genie.test.ts` 7 and `suggestions.test.ts` 3).
+  - `pnpm.cmd typecheck` passes across all packages; `pnpm.cmd test` passes: **13 test files / 59 tests** (`packages/db` 7, `packages/core` 18, `apps/server` 34 incl. `food-types.test.ts` 2, `genie.test.ts` 7, `suggestions.test.ts` 3).
 
 ### What is left (for Module 7)
 - Waiting for user review and `APPROVED` reply before marking Module 7 `DONE`, committing, pushing, and moving to Module 8.

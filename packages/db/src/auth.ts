@@ -1,4 +1,4 @@
-import type { Allergen, City, Diet, Profile } from "@twiggy/shared";
+import type { Allergen, City, Diet, FoodType, Profile } from "@twiggy/shared";
 import type pg from "pg";
 
 export interface UserRecord {
@@ -21,6 +21,7 @@ interface ProfileRow {
   lat: number;
   lng: number;
   diet: Diet;
+  food_types: FoodType[] | null;
   allergens: Allergen[];
   dislikes: string[];
   default_budget: number | null;
@@ -36,6 +37,7 @@ function mapProfileRow(row: ProfileRow): Profile {
     lat: Number(row.lat),
     lng: Number(row.lng),
     diet: row.diet,
+    food_types: row.food_types ?? null,
     allergens: row.allergens ?? [],
     dislikes: row.dislikes ?? [],
     default_budget:
@@ -70,6 +72,7 @@ export interface CreateUserWithProfileInput {
   lat?: number;
   lng?: number;
   diet: Diet;
+  foodTypes?: FoodType[] | null;
   allergens: Allergen[];
   dislikes: string[];
   defaultBudget: number | null;
@@ -109,9 +112,9 @@ export async function createUserWithProfile(
 
     const profileRes = await client.query<ProfileRow>(
       `INSERT INTO profiles (
-         user_id, address, city, lat, lng, diet, allergens, dislikes, default_budget, suggestions_enabled
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING user_id, address, city, lat, lng, diet, allergens, dislikes, default_budget, suggestions_enabled, updated_at`,
+         user_id, address, city, lat, lng, diet, food_types, allergens, dislikes, default_budget, suggestions_enabled
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       RETURNING user_id, address, city, lat, lng, diet, food_types, allergens, dislikes, default_budget, suggestions_enabled, updated_at`,
       [
         userRow.id,
         input.address,
@@ -119,6 +122,7 @@ export async function createUserWithProfile(
         coords.lat,
         coords.lng,
         input.diet,
+        input.foodTypes ?? null,
         input.allergens,
         input.dislikes,
         input.defaultBudget,
@@ -258,7 +262,7 @@ export async function getProfile(
   userId: string,
 ): Promise<Profile | null> {
   const result = await pool.query<ProfileRow>(
-    `SELECT user_id, address, city, lat, lng, diet, allergens, dislikes, default_budget, suggestions_enabled, updated_at
+    `SELECT user_id, address, city, lat, lng, diet, food_types, allergens, dislikes, default_budget, suggestions_enabled, updated_at
      FROM profiles
      WHERE user_id = $1`,
     [userId],
@@ -273,6 +277,7 @@ export interface UpdateProfilePatch {
   lat?: number;
   lng?: number;
   diet?: Diet;
+  food_types?: FoodType[] | null;
   allergens?: Allergen[];
   dislikes?: string[];
   default_budget?: number | null;
@@ -313,6 +318,12 @@ export async function updateProfile(
     }
 
     if (patch.diet !== undefined) push("diet", patch.diet);
+    if (patch.food_types !== undefined) {
+      push("food_types", patch.food_types);
+    } else if (patch.diet !== undefined) {
+      // Legacy diet update without food_types clears stale food_types so diet is honored
+      push("food_types", null);
+    }
     if (patch.allergens !== undefined) push("allergens", patch.allergens);
     if (patch.dislikes !== undefined) push("dislikes", patch.dislikes);
     if (patch.default_budget !== undefined) {
@@ -327,7 +338,7 @@ export async function updateProfile(
       `UPDATE profiles
        SET ${sets.join(", ")}
        WHERE user_id = $${values.length}
-       RETURNING user_id, address, city, lat, lng, diet, allergens, dislikes, default_budget, suggestions_enabled, updated_at`,
+       RETURNING user_id, address, city, lat, lng, diet, food_types, allergens, dislikes, default_budget, suggestions_enabled, updated_at`,
       values,
     );
 

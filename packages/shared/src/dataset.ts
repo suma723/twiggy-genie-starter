@@ -28,6 +28,9 @@ export type VegType = z.infer<typeof VegTypeSchema>;
 export const DietSchema = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
 export type Diet = z.infer<typeof DietSchema>;
 
+export const FoodTypeSchema = z.enum(["veg", "egg", "nonveg", "jain"]);
+export type FoodType = z.infer<typeof FoodTypeSchema>;
+
 export const AllergenSchema = z.enum([
   "dairy",
   "gluten",

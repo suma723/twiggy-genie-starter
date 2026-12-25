@@ -9,6 +9,7 @@ import {
 } from "@twiggy/db";
 import {
   CreateTokenRequestSchema,
+  dietFromFoodTypes,
   LoginRequestSchema,
   SignupRequestSchema,
 } from "@twiggy/shared";
@@ -68,6 +69,12 @@ export function createAuthRoutes(options: AuthRoutesOptions): Hono<AppEnv> {
         Date.now() + DEFAULT_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
       );
 
+      const hasFoodTypes =
+        parsed.data.food_types !== undefined && parsed.data.food_types !== null;
+      const effectiveDiet = hasFoodTypes
+        ? dietFromFoodTypes(parsed.data.food_types!)
+        : parsed.data.diet;
+
       try {
         const created = await createUserWithProfile(options.getDb(), {
           email: parsed.data.email,
@@ -76,7 +83,8 @@ export function createAuthRoutes(options: AuthRoutesOptions): Hono<AppEnv> {
           city: parsed.data.city,
           lat: parsed.data.lat,
           lng: parsed.data.lng,
-          diet: parsed.data.diet,
+          diet: effectiveDiet,
+          foodTypes: hasFoodTypes ? parsed.data.food_types : null,
           allergens: parsed.data.allergens,
           dislikes: parsed.data.dislikes,
           defaultBudget: parsed.data.default_budget,

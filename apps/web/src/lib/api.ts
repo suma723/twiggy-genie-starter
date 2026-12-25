@@ -14,6 +14,46 @@ export const CITIES = [
 export const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
 export type Diet = (typeof DIETS)[number];
 
+export const BASE_FOOD_TYPES = ["veg", "egg", "nonveg"] as const;
+export const FOOD_TYPES = ["veg", "egg", "nonveg", "jain"] as const;
+export type FoodType = (typeof FOOD_TYPES)[number];
+
+export const FOOD_TYPE_LABELS: Record<FoodType, string> = {
+  veg: "Veg",
+  egg: "Egg",
+  nonveg: "Non-veg",
+  jain: "Jain",
+};
+
+export function dietFromFoodTypes(foodTypes: readonly FoodType[]): Diet {
+  if (foodTypes.includes("jain")) return "jain";
+  if (foodTypes.includes("nonveg")) return "nonveg";
+  if (foodTypes.includes("egg")) return "eggetarian";
+  return "veg";
+}
+
+export function foodTypesFromDiet(diet: Diet): FoodType[] {
+  switch (diet) {
+    case "jain":
+      return ["jain"];
+    case "veg":
+      return ["veg"];
+    case "eggetarian":
+      return ["veg", "egg"];
+    case "nonveg":
+      return ["veg", "egg", "nonveg"];
+  }
+}
+
+export function formatFoodPreference(
+  profile: Pick<Profile, "diet" | "food_types">,
+): string {
+  if (profile.food_types && profile.food_types.length > 0) {
+    return profile.food_types.map((t) => FOOD_TYPE_LABELS[t]).join(" + ");
+  }
+  return profile.diet;
+}
+
 export const ALLERGENS = [
   "peanut",
   "dairy",
@@ -31,6 +71,7 @@ export interface Profile {
   lat: number;
   lng: number;
   diet: Diet;
+  food_types?: FoodType[] | null;
   allergens: string[];
   dislikes: string[];
   default_budget: number | null;

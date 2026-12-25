@@ -1,5 +1,5 @@
 import { getProfile, updateProfile } from "@twiggy/db";
-import { UpdateProfileRequestSchema } from "@twiggy/shared";
+import { dietFromFoodTypes, UpdateProfileRequestSchema } from "@twiggy/shared";
 import { Hono, type Context } from "hono";
 import type pg from "pg";
 import { requireAuth } from "../auth/middleware.js";
@@ -30,11 +30,13 @@ export function createProfileRoutes(getDb: () => pg.Pool): Hono<AppEnv> {
     const parsed = UpdateProfileRequestSchema.safeParse(parsedBody.data);
     if (!parsed.success) return formatZodError(c, parsed.error);
 
-    const updated = await updateProfile(
-      getDb(),
-      c.get("userId"),
-      parsed.data,
-    );
+    const hasFoodTypes =
+      parsed.data.food_types !== undefined && parsed.data.food_types !== null;
+    const patch = hasFoodTypes
+      ? { ...parsed.data, diet: dietFromFoodTypes(parsed.data.food_types!) }
+      : parsed.data;
+
+    const updated = await updateProfile(getDb(), c.get("userId"), patch);
     if (!updated) {
       return c.json(
         { error: "NOT_FOUND", message: "Profile not found." },

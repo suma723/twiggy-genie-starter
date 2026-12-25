@@ -3,6 +3,7 @@ import {
   checkAllergens,
   checkDiet,
   checkDishAllowed,
+  checkFoodTypes,
   evaluateBudget,
   matchesDislikes,
   mergeAllergens,
@@ -117,6 +118,78 @@ describe("guardrails: allergen checks (fail-closed & additive)", () => {
     expect(checkDishAllowed(vegJainSafe, profile, ["sesame"]).allowed).toBe(
       false,
     );
+  });
+});
+
+describe("guardrails: multi-select food_types and implicit egg allergen block", () => {
+  const vegWithEggAllergen = {
+    id: "D5",
+    name: "Eggless-style Cake With Egg Trace",
+    veg_type: "veg",
+    jain_friendly: false,
+    allergens: ["egg"],
+  };
+
+  it("allows only selected veg_type values and enforces Jain exclusivity", () => {
+    expect(checkFoodTypes(vegNonJain, ["veg", "nonveg"]).allowed).toBe(true);
+    expect(checkFoodTypes(nonVegDish, ["veg", "nonveg"]).allowed).toBe(true);
+    expect(checkFoodTypes(eggDish, ["veg", "nonveg"]).allowed).toBe(false);
+
+    expect(checkFoodTypes(vegNonJain, ["nonveg"]).allowed).toBe(false);
+    expect(checkFoodTypes(eggDish, ["nonveg"]).allowed).toBe(false);
+    expect(checkFoodTypes(nonVegDish, ["nonveg"]).allowed).toBe(true);
+
+    expect(checkFoodTypes(eggDish, ["egg"]).allowed).toBe(true);
+    expect(checkFoodTypes(vegNonJain, ["egg"]).allowed).toBe(false);
+    expect(checkFoodTypes(nonVegDish, ["egg"]).allowed).toBe(false);
+
+    expect(checkFoodTypes(vegJainSafe, ["jain"]).allowed).toBe(true);
+    expect(checkFoodTypes(vegNonJain, ["jain"]).allowed).toBe(false);
+    expect(checkFoodTypes(eggDish, ["jain"]).allowed).toBe(false);
+
+    // Fail closed on empty or invalid Jain combination
+    expect(checkFoodTypes(vegJainSafe, []).allowed).toBe(false);
+    expect(checkFoodTypes(vegJainSafe, ["jain", "veg"]).allowed).toBe(false);
+  });
+
+  it("blocks the egg allergen whenever Egg is not selected in food_types", () => {
+    const vegAndNonVeg = {
+      diet: "nonveg" as const,
+      food_types: ["veg" as const, "nonveg" as const],
+      allergens: [],
+    };
+    expect(checkDishAllowed(vegNonJain, vegAndNonVeg).allowed).toBe(true);
+    expect(checkDishAllowed(nonVegDish, vegAndNonVeg).allowed).toBe(true);
+    expect(checkDishAllowed(eggDish, vegAndNonVeg).allowed).toBe(false);
+    const eggAllergenBlocked = checkDishAllowed(vegWithEggAllergen, vegAndNonVeg);
+    expect(eggAllergenBlocked.allowed).toBe(false);
+    if (!eggAllergenBlocked.allowed) {
+      expect(eggAllergenBlocked.code).toBe("ALLERGEN_BLOCKED");
+    }
+
+    // Jain without Egg also blocks egg allergen
+    const jainProfile = {
+      diet: "jain" as const,
+      food_types: ["jain" as const],
+      allergens: [],
+    };
+    expect(
+      checkDishAllowed({ ...vegJainSafe, allergens: ["egg"] }, jainProfile)
+        .allowed,
+    ).toBe(false);
+
+    // With Egg selected, dishes with egg allergen are allowed unless egg is in allergens[]
+    const withEgg = {
+      diet: "eggetarian" as const,
+      food_types: ["veg" as const, "egg" as const],
+      allergens: [],
+    };
+    expect(checkDishAllowed(eggDish, withEgg).allowed).toBe(true);
+    expect(checkDishAllowed(vegWithEggAllergen, withEgg).allowed).toBe(true);
+    expect(
+      checkDishAllowed(vegWithEggAllergen, { ...withEgg, allergens: ["egg"] })
+        .allowed,
+    ).toBe(false);
   });
 });
 
