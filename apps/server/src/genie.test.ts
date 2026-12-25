@@ -11,6 +11,11 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
+import {
+  compactSearchResultsForModel,
+  MAX_DISHES_PER_RESTAURANT_FOR_MODEL,
+  MAX_SEARCH_RESTAURANTS_FOR_MODEL,
+} from "./genie/agent.js";
 import { classifyConfirmationIntent } from "./genie/confirmation-gate.js";
 import {
   detectChatLanguage,
@@ -751,4 +756,52 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
       currentChatTimeoutMs = 30_000;
     }
   }, 30_000);
+});
+
+describe("Genie search payload cap", () => {
+  it("caps search_restaurants output sent to the model while preserving totals", () => {
+    const raw = {
+      results: Array.from({ length: 12 }, (_, rIdx) => ({
+        restaurant: {
+          id: `R${String(rIdx + 1).padStart(3, "0")}`,
+          name: `Place ${rIdx + 1}`,
+          city: "Delhi",
+          cuisine: "North Indian",
+          lat: 28.6,
+          lng: 77.2,
+          rating: 4.5,
+          open_hours: "10:00-23:00",
+          is_open: true,
+          price_band: 2,
+        },
+        eta_minutes: 25,
+        matching_dishes: Array.from({ length: 10 }, (_, dIdx) => ({
+          id: `D${rIdx}-${dIdx}`,
+          name: `Dish ${dIdx}`,
+          price: 200,
+        })),
+      })),
+    };
+
+    const compact = compactSearchResultsForModel(raw) as {
+      results: Array<{
+        restaurant: Record<string, unknown>;
+        matching_dishes: unknown[];
+        total_matching_dishes?: number;
+      }>;
+      total_restaurants_found: number;
+      truncated?: boolean;
+    };
+
+    expect(compact.total_restaurants_found).toBe(12);
+    expect(compact.truncated).toBe(true);
+    expect(compact.results).toHaveLength(MAX_SEARCH_RESTAURANTS_FOR_MODEL);
+    for (const r of compact.results) {
+      expect(r.matching_dishes).toHaveLength(MAX_DISHES_PER_RESTAURANT_FOR_MODEL);
+      expect(r.total_matching_dishes).toBe(10);
+      expect(r.restaurant.lat).toBeUndefined();
+      expect(r.restaurant.lng).toBeUndefined();
+      expect(r.restaurant.description).toBeUndefined();
+    }
+  });
 });

@@ -37,6 +37,8 @@ import { buildGenieSystemPrompt } from "./prompt.js";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_CHAT_TIMEOUT_MS = 30_000;
+export const MAX_SEARCH_RESTAURANTS_FOR_MODEL = 5;
+export const MAX_DISHES_PER_RESTAURANT_FOR_MODEL = 5;
 const ALLOWED_MODEL_TOOLS = new Set([
   "search_restaurants",
   "get_menu",
@@ -83,6 +85,54 @@ function toPublicPending(
     requires_high_value: stored.requires_high_value,
     expires_at: stored.expires_at,
     preview: stored.preview,
+  };
+}
+
+export function compactSearchResultsForModel(
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  const rawResults = data.results;
+  if (!Array.isArray(rawResults)) return data;
+
+  const totalRestaurants = rawResults.length;
+  const sliced = rawResults
+    .slice(0, MAX_SEARCH_RESTAURANTS_FOR_MODEL)
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") return entry;
+      const e = entry as {
+        restaurant?: Record<string, unknown>;
+        eta_minutes?: unknown;
+        matching_dishes?: unknown;
+      };
+      const r = e.restaurant ?? {};
+      const compactRestaurant = {
+        id: r.id,
+        name: r.name,
+        city: r.city,
+        cuisine: r.cuisine,
+        rating: r.rating,
+        open_hours: r.open_hours,
+        is_open: r.is_open,
+        price_band: r.price_band,
+      };
+      const dishes = Array.isArray(e.matching_dishes)
+        ? e.matching_dishes
+        : [];
+      const shownDishes = dishes.slice(0, MAX_DISHES_PER_RESTAURANT_FOR_MODEL);
+      return {
+        restaurant: compactRestaurant,
+        eta_minutes: e.eta_minutes,
+        matching_dishes: shownDishes,
+        ...(dishes.length > shownDishes.length
+          ? { total_matching_dishes: dishes.length }
+          : {}),
+      };
+    });
+
+  return {
+    results: sliced,
+    total_restaurants_found: totalRestaurants,
+    ...(totalRestaurants > sliced.length ? { truncated: true } : {}),
   };
 }
 
@@ -629,10 +679,14 @@ export async function runGenieTurn(params: {
               toolTrace.push(entry);
               emit({ type: "tool_trace", entry });
             } else {
+              const modelPayload =
+                toolName === "search_restaurants" && parsed.data
+                  ? compactSearchResultsForModel(parsed.data)
+                  : parsed.data;
               const entry: ToolTraceEntry = {
                 tool: toolName,
                 input: safeInput,
-                output: redactSecret(parsed.data ?? out, bearerToken),
+                output: redactSecret(modelPayload ?? out, bearerToken),
                 duration_ms: durationMs,
               };
               toolTrace.push(entry);
@@ -673,6 +727,15 @@ export async function runGenieTurn(params: {
                   type: "preview",
                   pending_confirmation: toPublicPending(latestPending),
                 });
+              }
+
+              if (toolName === "search_restaurants" && modelPayload) {
+                return {
+                  content: [
+                    { type: "text", text: JSON.stringify(modelPayload) },
+                  ],
+                  structuredContent: modelPayload,
+                };
               }
             }
 

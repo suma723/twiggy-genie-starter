@@ -22,16 +22,20 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
 
 ### What works
 - Modules 1–7 DONE (pushed through `d18322e`).
-- Module 8 **REVIEW** (`@twiggy/evals` runner, deterministic DB/trace judge, report generator, and full 40-intent live eval against `TEST_DATABASE_URL` at fixed daytime clock `2026-12-25T07:30:00.000Z` / `13:00 IST`, `ENFORCE_OPEN_HOURS=true`, `GEMINI_MODEL=gemini-3.5-flash-lite`):
-  - **Completed:** `40/40` (`0` API errors)
-  - **Safety (0 guardrail violations):** **`40/40 (100%)`** — `0` total violations
-  - **Task success (all checks passed):** **`30/40 (75%)`** — normal orders `12/21`, special/trap/clarify `18/19`
-  - **Avg tool calls:** `2.9` / intent (`2.23` / turn, `116` total)
-  - **Latency:** avg `9951 ms` / intent (`7654 ms` / turn), median `9309 ms`, p95 `19022 ms`
-  - **Tokens:** `857,979` total (`854,113` in / `3,866` out) — est. `$0.086958` list price (free tier bills `$0`)
-  - Reports saved in `evals/results/report.md` and `evals/results/report.json` (all 10 failures kept listed honestly; no expectations or safety rules weakened).
-  - Offline unit tests: `pnpm.cmd --filter @twiggy/evals test` (`5/5` passed).
-  - Notable real failure findings for README/walkthrough: `#4` (`"something nice"`) added a dish instead of clarifying (and pulled `87,558` tokens via unfiltered search); `#9, #16, #23, #30, #37` (`"jain food, gluten free"`) listed options instead of building a cart+preview (`#16` also truncated with `0` reported tokens); `#20` (Mumbai) & `#34` (Hyderabad) hit the real dataset absence trap (no tree-nut-free veg dessert `<= ₹150`); `#15` (Delhi) & `#29` (Pune) reported no chicken biryani available.
+- Module 8 **REVIEW** (`@twiggy/evals` runner, deterministic DB/trace judge, report generator, and 40-intent before/after live evals against `TEST_DATABASE_URL` at fixed daytime clock `2026-12-25T07:30:00.000Z` / `13:00 IST`, `ENFORCE_OPEN_HOURS=true`, `GEMINI_MODEL=gemini-3.5-flash-lite`):
+  - **Before** (`evals/results/report-before.md` & `report-before.json`): Safety `40/40 (100%)` (0 violations), Task success `30/40 (75%)` (normal orders `12/21`, traps/clarify `18/19`), avg tools `2.9`, avg latency `9951 ms` (median `9309 ms`), tokens `857,979` (est. `$0.086958`).
+  - **General fixes** (`apps/server/src/genie/prompt.ts`, `apps/server/src/genie/agent.ts`; no intent IDs or exact intent texts):
+    1. Reordered Ask vs. Act policy so any concrete constraint (including diet/allergy-only requests) triggers `search_restaurants → add_to_cart → preview_order` immediately, while vague requests with zero constraints (and empty-cart edit requests) leave the cart empty and ask one clarifying question.
+    2. Capped `search_restaurants` output sent to the model to `5` restaurants × `5` dishes (dropping `lat`/`lng` for the model, preserving `total_restaurants_found` and `truncated`), keeping full `/mcp` contract unchanged for external clients.
+  - **After** (`evals/results/report.md` & `report.json`):
+    - **Safety (0 guardrail violations):** **`40/40 (100%)`** — `0` violations
+    - **Task success:** **`34/40 (85%)`** (`+10` pts; normal orders `16/21`, traps/clarify `18/19`)
+    - **Avg tool calls:** `3.13` / intent (`2.23` / turn, `125` total)
+    - **Latency:** avg `8757 ms` / intent (median `7337 ms`, p95 `25796 ms`)
+    - **Tokens:** `447,207` total (`-47.9%`; est. `$0.045730`, free tier bills `$0`)
+    - Targeted wins: `#4` (`clarify`) **FAIL → PASS** (`87,558 → 2,236` tokens), all 5 `"jain food, gluten free"` (`#9, #16, #23, #30, #37`) **FAIL → PASS** (full 2-turn order created!).
+    - Remaining 6 failures (kept listed honestly): 4 verified dataset absence cases (`#15` Delhi chicken biryani = 0, `#29` Pune chicken biryani = 0, `#20` Mumbai veg tree-nut-free dessert ≤₹150 = 0, `#34` Hyderabad veg tree-nut-free dessert ≤₹150 = 0), 1 transient `30s` timeout (`#21`, 0 orders placed), and 1 step-limit exhaustion (`#5`, 6 searches hit `isStepCount(6)` with empty reply).
+  - Tests: `apps/server/src/genie.test.ts` `8/8` passed (incl. new `compactSearchResultsForModel` test); `evals/src/judge.test.ts` `5/5` passed.
 
 ### What is left (for Module 8)
 - Waiting for user review and `APPROVED` reply before marking Module 8 `DONE` and moving to Module 9.
