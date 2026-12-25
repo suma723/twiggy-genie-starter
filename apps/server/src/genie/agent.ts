@@ -35,7 +35,8 @@ import {
 } from "./format.js";
 import { buildGenieSystemPrompt } from "./prompt.js";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_CHAT_TIMEOUT_MS = 30_000;
 const ALLOWED_MODEL_TOOLS = new Set([
   "search_restaurants",
   "get_menu",
@@ -57,6 +58,7 @@ export interface GenieAgentOptions {
   mcpUrl: string;
   modelName?: string;
   now?: () => Date;
+  chatTimeoutMs?: number;
   /**
    * Optional override for tests so CI runs deterministically without hitting Gemini quota.
    */
@@ -143,6 +145,21 @@ function classifyLlmError(err: unknown): { code: string; message: string } {
       : undefined;
 
   const lower = rawMessage.toLowerCase();
+  const isTimeout =
+    (err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError")) ||
+    lower.includes("timed out") ||
+    lower.includes("timeout") ||
+    lower.includes("aborted");
+
+  if (isTimeout) {
+    return {
+      code: "LLM_TIMEOUT",
+      message:
+        "Genie took too long to respond (30s timeout). Please try again. No order was placed.",
+    };
+  }
+
   const isRateLimited =
     status === 429 ||
     status === 503 ||
@@ -684,42 +701,57 @@ export async function runGenieTurn(params: {
       ? options.modelFactory(modelName)
       : google(modelName);
 
+    const timeoutMs = options.chatTimeoutMs ?? DEFAULT_CHAT_TIMEOUT_MS;
+    const timeoutController = new AbortController();
+    const timeoutHandle = setTimeout(() => {
+      timeoutController.abort(new Error("Genie request timed out after 30s."));
+    }, timeoutMs);
+
     let capturedStreamError: unknown = null;
-    const streamResult = streamText({
-      model,
-      system: buildGenieSystemPrompt(profile, recentOrders),
-      messages: messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
-      tools: modelTools,
-      stopWhen: isStepCount(6),
-      onError: ({ error }) => {
-        capturedStreamError = error;
-      },
-    });
+    try {
+      const streamResult = streamText({
+        model,
+        system: buildGenieSystemPrompt(profile, recentOrders),
+        messages: messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+        tools: modelTools,
+        stopWhen: isStepCount(6),
+        abortSignal: timeoutController.signal,
+        onError: ({ error }) => {
+          capturedStreamError = error;
+        },
+      });
 
-    for await (const delta of streamResult.textStream) {
-      rawReply += delta;
-      const safeDelta = sanitizeUserFacingText(
-        delta,
-        knownOrderIds,
-      );
-      if (safeDelta.length > 0) {
-        emit({ type: "text", delta: safeDelta });
+      for await (const delta of streamResult.textStream) {
+        if (timeoutController.signal.aborted) {
+          throw new Error("Genie request timed out after 30s.");
+        }
+        rawReply += delta;
+        const safeDelta = sanitizeUserFacingText(delta, knownOrderIds);
+        if (safeDelta.length > 0) {
+          emit({ type: "text", delta: safeDelta });
+        }
       }
-    }
 
-    if (capturedStreamError !== null) {
-      throw capturedStreamError;
+      if (timeoutController.signal.aborted) {
+        throw new Error("Genie request timed out after 30s.");
+      }
+
+      if (capturedStreamError !== null) {
+        throw capturedStreamError;
+      }
+
+      const usage = await streamResult.totalUsage;
+      inputTokens = usage.inputTokens ?? 0;
+      outputTokens = usage.outputTokens ?? 0;
+      totalTokens = usage.totalTokens ?? inputTokens + outputTokens;
+    } finally {
+      clearTimeout(timeoutHandle);
     }
 
     const reply = sanitizeUserFacingText(rawReply, knownOrderIds);
-
-    const usage = await streamResult.totalUsage;
-    inputTokens = usage.inputTokens ?? 0;
-    outputTokens = usage.outputTokens ?? 0;
-    totalTokens = usage.totalTokens ?? inputTokens + outputTokens;
 
     const metrics: ChatTurnMetrics = {
       model: modelName,

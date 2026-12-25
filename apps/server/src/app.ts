@@ -14,6 +14,7 @@ import { createAuthRoutes } from "./routes/auth.js";
 import { createCommerceRoutes } from "./routes/commerce.js";
 import { createEvalRoutes } from "./routes/eval.js";
 import { createProfileRoutes } from "./routes/profile.js";
+import { createSuggestionsRoutes } from "./routes/suggestions.js";
 import type { AppEnv } from "./types.js";
 
 export interface CreateAppOptions {
@@ -27,9 +28,14 @@ export interface CreateAppOptions {
   genie?: {
     mcpUrl?: string;
     modelName?: string;
+    chatTimeoutMs?: number;
     modelFactory?: (modelName: string) => LanguageModel;
     onModelToolsPrepared?: (toolNames: string[]) => void;
     webAllowedOrigins?: string | string[];
+  };
+  suggestions?: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
   };
   rateLimits?: {
     signup?: RateLimitConfig;
@@ -143,6 +149,16 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   app.route("/api/orders", commerceRoutes.orders);
 
   app.route(
+    "/api/suggestions",
+    createSuggestionsRoutes({
+      getDb,
+      getCommerce,
+      fetchImpl: options.suggestions?.fetchImpl,
+      timeoutMs: options.suggestions?.timeoutMs,
+    }),
+  );
+
+  app.route(
     "/api/chat",
     createChatRoutes({
       getDb,
@@ -151,6 +167,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
         commerce: getCommerce(),
         mcpUrl: resolveInternalMcpUrl(options.genie?.mcpUrl),
         modelName: options.genie?.modelName,
+        chatTimeoutMs: options.genie?.chatTimeoutMs,
         now: options.commerce?.now,
         modelFactory: options.genie?.modelFactory,
         onModelToolsPrepared: options.genie?.onModelToolsPrepared,

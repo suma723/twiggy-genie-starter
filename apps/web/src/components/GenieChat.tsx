@@ -1,6 +1,16 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  API_BASE,
+  apiFetch,
+  cleanDisplayText,
+  type CartData,
+  type WeatherSuggestionResponse,
+} from "../lib/api";
+import { useSession } from "../lib/session";
+import { CartPanel } from "./CartPanel";
 
 interface ToolTraceEntry {
   tool: string;
@@ -59,119 +69,88 @@ interface UiMessage {
   errorCode?: string;
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
-  "http://localhost:3001";
-
-const CITIES = [
-  "Bengaluru",
-  "Mumbai",
-  "Delhi",
-  "Hyderabad",
-  "Chennai",
-  "Pune",
-];
-const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
-const ALLERGENS = [
-  "peanut",
-  "dairy",
-  "gluten",
-  "soy",
-  "tree_nut",
-  "egg",
-  "shellfish",
-] as const;
-
-const UUID_DISPLAY_REGEX =
-  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-
-function cleanDisplayText(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/g, (block) =>
-      block.replace(/^```[a-zA-Z0-9_-]*\n?/, "").replace(/\n?```$/, ""),
-    )
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1")
-    .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
-    .replace(/^\s*\*\s+/gm, "- ")
-    .replace(/\*/g, "")
-    .replace(/`/g, "")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(UUID_DISPLAY_REGEX, (m) => `#${m.slice(0, 8).toUpperCase()}`);
-}
+const CLIENT_CHAT_TIMEOUT_MS = 35_000;
 
 export function GenieChat() {
-  const [token, setToken] = useState<string | null>(null);
-  const [city, setCity] = useState("Bengaluru");
-  const [diet, setDiet] = useState<(typeof DIETS)[number]>("veg");
-  const [selectedAllergens, setSelectedAllergens] = useState<string[]>([
-    "peanut",
-  ]);
-  const [budget, setBudget] = useState("500");
+  const router = useRouter();
+  const { ready, token, profile } = useSession();
 
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingConfirmation | null>(null);
+  const [cart, setCart] = useState<CartData | null>(null);
+  const [weatherData, setWeatherData] =
+    useState<WeatherSuggestionResponse | null>(null);
+  const [suggestionUsed, setSuggestionUsed] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  async function startSession() {
-    setBannerError(null);
-    setBusy(true);
+  const refreshCart = useCallback(async () => {
+    if (!token) return;
     try {
-      const budgetNum = Number(budget);
-      const body: Record<string, unknown> = {
-        city,
-        diet,
-        allergens: selectedAllergens,
-      };
-      if (Number.isInteger(budgetNum) && budgetNum > 0) {
-        body.budget = budgetNum;
-      }
-      const res = await fetch(`${API_BASE}/api/eval/token`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json()) as { token?: string; message?: string };
-      if (!res.ok || !data.token) {
-        throw new Error(data.message || "Could not start chat session.");
-      }
-      setToken(data.token);
-      setMessages([]);
-      setPending(null);
-    } catch (err) {
-      setBannerError(
-        err instanceof Error ? err.message : "Could not start session.",
-      );
-    } finally {
-      setBusy(false);
+      const res = await apiFetch<{ cart: CartData }>("/api/cart", { token });
+      setCart(res.cart);
+    } catch {
+      // ignore transient cart refresh errors
     }
-  }
+  }, [token]);
 
-  function toggleAllergen(allergen: string) {
-    setSelectedAllergens((prev) =>
-      prev.includes(allergen)
-        ? prev.filter((a) => a !== allergen)
-        : [...prev, allergen],
-    );
-  }
+  const refreshPendingState = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await apiFetch<{
+        pending_confirmation: PendingConfirmation | null;
+      }>("/api/chat/state", { token });
+      setPending(res.pending_confirmation);
+    } catch {
+      // ignore
+    }
+  }, [token]);
 
-  async function handleSend(e: FormEvent) {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text || !token || busy) return;
+  useEffect(() => {
+    if (ready && !token) {
+      router.replace("/login");
+    }
+  }, [ready, token, router]);
+
+  useEffect(() => {
+    if (!token) return;
+    void refreshCart();
+    void refreshPendingState();
+
+    let active = true;
+    apiFetch<WeatherSuggestionResponse>("/api/suggestions/weather", { token })
+      .then((res) => {
+        if (active) setWeatherData(res);
+      })
+      .catch(() => {
+        if (active) setWeatherData({ weather: null, suggestion: null });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token, refreshCart, refreshPendingState]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({
+      top: scrollRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [messages]);
+
+  async function sendChatText(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || !token || busy) return;
 
     setBannerError(null);
-    setInput("");
     setBusy(true);
 
     const userMsg: UiMessage = {
       id: `u-${Date.now()}`,
       role: "user",
-      content: text,
+      content: trimmed,
     };
     const assistantId = `a-${Date.now()}`;
     const history = [...messages, userMsg].map((m) => ({
@@ -185,6 +164,9 @@ export function GenieChat() {
       { id: assistantId, role: "assistant", content: "", toolTrace: [] },
     ]);
 
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), CLIENT_CHAT_TIMEOUT_MS);
+
     try {
       const res = await fetch(`${API_BASE}/api/chat`, {
         method: "POST",
@@ -193,6 +175,7 @@ export function GenieChat() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ messages: history, stream: true }),
+        signal: controller.signal,
       });
 
       if (!res.ok || !res.body) {
@@ -230,6 +213,7 @@ export function GenieChat() {
             metrics?: ChatMetrics;
             code?: string;
             message?: string;
+            result?: { reply?: string };
           };
 
           if (event.type === "text" && typeof event.delta === "string") {
@@ -264,23 +248,30 @@ export function GenieChat() {
                 m.id === assistantId ? { ...m, errorCode: event.code } : m,
               ),
             );
-          } else if (event.type === "done") {
-            const doneResult = (event as { result?: { reply?: string } }).result;
-            if (doneResult && typeof doneResult.reply === "string") {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? { ...m, content: cleanDisplayText(doneResult.reply!) }
-                    : m,
-                ),
-              );
-            }
+          } else if (
+            event.type === "done" &&
+            event.result &&
+            typeof event.result.reply === "string"
+          ) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, content: cleanDisplayText(event.result!.reply!) }
+                  : m,
+              ),
+            );
           }
         }
       }
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Could not reach Twiggy Genie.";
+      const isAbort =
+        err instanceof Error &&
+        (err.name === "AbortError" || err.name === "TimeoutError");
+      const msg = isAbort
+        ? "Genie took too long to respond (timeout). Please try again. No order was placed."
+        : err instanceof Error
+          ? err.message
+          : "Could not reach Twiggy Genie.";
       setBannerError(msg);
       setMessages((prev) =>
         prev.map((m) =>
@@ -288,8 +279,19 @@ export function GenieChat() {
         ),
       );
     } finally {
+      window.clearTimeout(timer);
       setBusy(false);
+      await refreshCart();
+      await refreshPendingState();
     }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+    setInput("");
+    await sendChatText(text);
   }
 
   async function handleConfirmButton() {
@@ -313,27 +315,19 @@ export function GenieChat() {
     setMessages((prev) => [...prev, userConfirmMsg]);
 
     try {
-      const res = await fetch(`${API_BASE}/api/chat/confirm`, {
+      const data = await apiFetch<{
+        reply?: string;
+        tool_trace?: ToolTraceEntry[];
+        pending_confirmation?: PendingConfirmation | null;
+        metrics?: ChatMetrics;
+      }>("/api/chat/confirm", {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        token,
         body: JSON.stringify({
           confirmation_id: pending.confirmation_id,
           messages: history,
         }),
       });
-      const data = (await res.json()) as {
-        reply?: string;
-        message?: string;
-        tool_trace?: ToolTraceEntry[];
-        pending_confirmation?: PendingConfirmation | null;
-        metrics?: ChatMetrics;
-      };
-      if (!res.ok) {
-        throw new Error(data.message || "Could not confirm order.");
-      }
       setPending(data.pending_confirmation ?? null);
       setMessages((prev) => [
         ...prev,
@@ -351,205 +345,152 @@ export function GenieChat() {
       );
     } finally {
       setBusy(false);
+      await refreshCart();
+      await refreshPendingState();
     }
   }
 
-  return (
-    <div style={{ maxWidth: 760, margin: "0 auto" }}>
-      <header style={{ marginBottom: "1rem" }}>
-        <h1 style={{ margin: "0 0 0.25rem 0" }}>Twiggy Genie</h1>
-        <p style={{ margin: 0, color: "#555", fontSize: "0.9rem" }}>
-          English, Hinglish, or Tenglish. Orders are placed only after your
-          explicit &ldquo;yes&rdquo; following a preview.
+  async function handleSetQuantity(dishId: string, quantity: number) {
+    if (!token || busy) return;
+    setBannerError(null);
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ cart: CartData }>("/api/cart/items", {
+        method: "POST",
+        token,
+        body: JSON.stringify({ dish_id: dishId, quantity }),
+      });
+      setCart(res.cart);
+      setPending(null);
+    } catch (err) {
+      setBannerError(
+        err instanceof Error ? err.message : "Could not update cart.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!ready || !token || !profile) {
+    return (
+      <div className="card">
+        <p className="muted" style={{ margin: 0 }}>
+          Loading Twiggy Genie...
         </p>
-      </header>
+      </div>
+    );
+  }
+
+  const suggestion = weatherData?.suggestion ?? null;
+
+  return (
+    <div style={{ display: "grid", gap: "1rem" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-end",
+          flexWrap: "wrap",
+          gap: "0.5rem",
+        }}
+      >
+        <div>
+          <h1 style={{ fontSize: "1.55rem" }}>Order with Genie</h1>
+          <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.88rem" }}>
+            {profile.city} · {profile.diet}
+            {profile.allergens.length > 0
+              ? ` · avoiding ${profile.allergens.join(", ")}`
+              : ""}
+            {profile.default_budget !== null
+              ? ` · budget ₹${profile.default_budget}`
+              : ""}
+          </p>
+        </div>
+        <span className="badge badge-orange">
+          English · Hinglish · Tenglish
+        </span>
+      </div>
 
       {bannerError && (
-        <div
-          role="alert"
-          style={{
-            background: "#fee2e2",
-            color: "#991b1b",
-            padding: "0.75rem",
-            borderRadius: 8,
-            marginBottom: "1rem",
-          }}
-        >
+        <div role="alert" className="alert-error">
           {cleanDisplayText(bannerError)}
         </div>
       )}
 
-      {!token ? (
-        <section
-          style={{
-            border: "1px solid #ddd",
-            borderRadius: 10,
-            padding: "1rem",
-            display: "grid",
-            gap: "0.75rem",
-          }}
-        >
-          <strong>Start a test chat session</strong>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
-            <label>
-              City{" "}
-              <select value={city} onChange={(e) => setCity(e.target.value)}>
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Diet{" "}
-              <select
-                value={diet}
-                onChange={(e) =>
-                  setDiet(e.target.value as (typeof DIETS)[number])
-                }
-              >
-                {DIETS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Budget (₹){" "}
-              <input
-                type="number"
-                min={1}
-                value={budget}
-                onChange={(e) => setBudget(e.target.value)}
-                style={{ width: 90 }}
-              />
-            </label>
-          </div>
-          <div>
-            <span style={{ fontSize: "0.85rem", color: "#444" }}>
-              Allergens:{" "}
-            </span>
-            {ALLERGENS.map((a) => (
-              <label
-                key={a}
-                style={{ marginRight: "0.65rem", fontSize: "0.85rem" }}
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedAllergens.includes(a)}
-                  onChange={() => toggleAllergen(a)}
-                />{" "}
-                {a}
-              </label>
-            ))}
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={startSession}
-            style={{
-              padding: "0.55rem 1rem",
-              borderRadius: 8,
-              border: "none",
-              background: "#111",
-              color: "#fff",
-              cursor: "pointer",
-              width: "fit-content",
-            }}
-          >
-            {busy ? "Starting..." : "Start chat"}
-          </button>
-        </section>
-      ) : (
-        <>
-          <div
-            style={{
-              fontSize: "0.82rem",
-              color: "#555",
-              marginBottom: "0.75rem",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <span>
-              Profile: {city} · {diet} · allergens:{" "}
-              {selectedAllergens.length ? selectedAllergens.join(", ") : "none"}{" "}
-              · budget: ₹{budget || "none"}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setToken(null);
-                setMessages([]);
-                setPending(null);
-              }}
-              style={{
-                fontSize: "0.8rem",
-                padding: "0.25rem 0.5rem",
-                cursor: "pointer",
-              }}
-            >
-              Reset session
-            </button>
-          </div>
-
-          <section
-            style={{
-              border: "1px solid #ddd",
-              borderRadius: 10,
-              padding: "1rem",
-              minHeight: 320,
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.75rem",
-              marginBottom: "0.75rem",
-              background: "#fafafa",
-            }}
-          >
+      <div className="chat-layout">
+        <section style={{ display: "grid", gap: "0.75rem" }}>
+          <div className="chat-messages" ref={scrollRef}>
             {messages.length === 0 && (
-              <p style={{ color: "#666", margin: 0 }}>
-                Try: &ldquo;order something spicy under ₹300 that arrives in 30
-                minutes, no peanuts&rdquo;
-              </p>
+              <div style={{ display: "grid", gap: "0.75rem" }}>
+                <p style={{ margin: 0, fontSize: "0.95rem" }}>
+                  Hi! Tell me what you&apos;re craving in {profile.city}. I&apos;ll
+                  respect your diet and allergies, preview the cart, and wait for
+                  your &ldquo;yes&rdquo; before placing any order.
+                </p>
+
+                {suggestion && !suggestionUsed && (
+                  <button
+                    type="button"
+                    className="suggestion-card"
+                    disabled={busy}
+                    onClick={() => {
+                      setSuggestionUsed(true);
+                      void sendChatText(suggestion.prompt);
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
+                        color: "var(--accent)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.03em",
+                      }}
+                    >
+                      Weather pick · {suggestion.restaurant_name}
+                    </span>
+                    <span style={{ fontWeight: 700, fontSize: "0.98rem" }}>
+                      {suggestion.dish_name} — ₹{suggestion.price} ({suggestion.eta_minutes} min)
+                    </span>
+                    <span className="muted" style={{ fontSize: "0.84rem" }}>
+                      {suggestion.reason} Tap to ask Genie (won&apos;t order automatically).
+                    </span>
+                  </button>
+                )}
+              </div>
             )}
+
             {messages.map((m) => (
               <div
                 key={m.id}
-                style={{
-                  alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-                  background: m.role === "user" ? "#111" : "#fff",
-                  color: m.role === "user" ? "#fff" : "#111",
-                  border: m.role === "user" ? "none" : "1px solid #e5e5e5",
-                  borderRadius: 10,
-                  padding: "0.65rem 0.85rem",
-                  maxWidth: "90%",
-                  whiteSpace: "pre-wrap",
-                }}
+                className={`msg-bubble ${
+                  m.role === "user" ? "msg-user" : "msg-assistant"
+                }`}
               >
                 <div>
                   {m.content ? cleanDisplayText(m.content) : busy ? "..." : ""}
                 </div>
                 {((m.toolTrace && m.toolTrace.length > 0) || m.metrics) && (
-                  <details style={{ marginTop: "0.5rem", fontSize: "0.78rem" }}>
-                    <summary style={{ cursor: "pointer", color: "#555" }}>
+                  <details style={{ marginTop: "0.45rem", fontSize: "0.78rem" }}>
+                    <summary style={{ cursor: "pointer", color: "var(--text-muted)" }}>
                       Tool calls ({m.toolTrace?.length ?? 0})
                     </summary>
                     {m.toolTrace && m.toolTrace.length > 0 && (
-                      <ul style={{ margin: "0.35rem 0 0 1rem", padding: 0 }}>
+                      <ul style={{ margin: "0.35rem 0 0 1.1rem", padding: 0 }}>
                         {m.toolTrace.map((t, idx) => (
-                          <li key={idx} style={{ marginBottom: "0.3rem" }}>
+                          <li key={idx} style={{ marginBottom: "0.28rem" }}>
                             <strong>{t.tool}</strong> ({t.duration_ms}ms)
                             {t.error ? (
-                              <span style={{ color: "#b91c1c" }}>
+                              <span style={{ color: "var(--danger)" }}>
                                 {" "}
                                 — {t.error.code}:{" "}
                                 {cleanDisplayText(t.error.message)}
                               </span>
                             ) : (
-                              <span style={{ color: "#15803d" }}> — ok</span>
+                              <span style={{ color: "var(--success)" }}>
+                                {" "}
+                                — ok
+                              </span>
                             )}
                           </li>
                         ))}
@@ -557,11 +498,8 @@ export function GenieChat() {
                     )}
                     {m.metrics && (
                       <div
-                        style={{
-                          marginTop: "0.35rem",
-                          fontSize: "0.72rem",
-                          color: "#777",
-                        }}
+                        className="muted"
+                        style={{ marginTop: "0.35rem", fontSize: "0.72rem" }}
                       >
                         {m.metrics.model} · {m.metrics.latency_ms}ms · tokens:{" "}
                         {m.metrics.total_tokens}
@@ -571,95 +509,96 @@ export function GenieChat() {
                 )}
               </div>
             ))}
-          </section>
+          </div>
 
           {pending && (
-            <section
-              style={{
-                border: "1px solid #f59e0b",
-                background: "#fffbeb",
-                borderRadius: 10,
-                padding: "0.85rem",
-                marginBottom: "0.75rem",
-              }}
-            >
-              <strong>Order preview — {pending.preview.restaurant.name}</strong>
-              <ul style={{ margin: "0.4rem 0", paddingLeft: "1.2rem" }}>
+            <div className="preview-card">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "0.45rem",
+                  gap: "0.5rem",
+                  flexWrap: "wrap",
+                }}
+              >
+                <strong className="font-heading">
+                  Order preview — {pending.preview.restaurant.name}
+                </strong>
+                <span className="badge badge-orange">
+                  ETA {pending.preview.eta_minutes} min
+                </span>
+              </div>
+              <ul
+                style={{
+                  margin: "0 0 0.55rem",
+                  paddingLeft: "1.15rem",
+                  fontSize: "0.9rem",
+                }}
+              >
                 {pending.preview.items.map((item) => (
                   <li key={item.dish_id}>
                     {item.quantity} × {item.name} — ₹{item.line_total}
                   </li>
                 ))}
               </ul>
-              <div style={{ fontSize: "0.9rem", marginBottom: "0.5rem" }}>
-                Total: <strong>₹{pending.total}</strong> · ETA:{" "}
-                {pending.preview.eta_minutes} min
+              <div style={{ fontSize: "0.92rem", marginBottom: "0.65rem" }}>
+                Total: <strong>₹{pending.total}</strong>
                 {pending.over_budget && pending.budget_limit !== null && (
-                  <span style={{ color: "#b91c1c", display: "block" }}>
+                  <div className="alert-error" style={{ marginTop: "0.4rem" }}>
                     Over your ₹{pending.budget_limit} budget by ₹
                     {pending.over_budget_by}.
-                  </span>
+                  </div>
                 )}
                 {pending.requires_high_value && (
-                  <span style={{ color: "#b91c1c", display: "block" }}>
+                  <div className="alert-warning" style={{ marginTop: "0.4rem" }}>
                     Total exceeds ₹2,000 — requires a second confirmation.
-                  </span>
+                  </div>
                 )}
               </div>
               <button
                 type="button"
+                className="btn btn-success"
                 disabled={busy}
                 onClick={handleConfirmButton}
-                style={{
-                  padding: "0.45rem 0.9rem",
-                  borderRadius: 8,
-                  border: "none",
-                  background: "#15803d",
-                  color: "#fff",
-                  cursor: "pointer",
-                }}
               >
                 {pending.stage === "AWAITING_EXTRA_CONFIRM"
                   ? `Confirm again & place ₹${pending.total} order`
-                  : `Yes, place ₹${pending.total} order`}
+                  : `Yes, place order (₹${pending.total})`}
               </button>
-            </section>
+            </div>
           )}
 
           <form
-            onSubmit={handleSend}
+            onSubmit={handleSubmit}
             style={{ display: "flex", gap: "0.5rem" }}
           >
             <input
               type="text"
+              className="input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask Genie to order food..."
+              placeholder='Try: "something spicy under ₹300, no peanuts"'
               disabled={busy}
-              style={{
-                flex: 1,
-                padding: "0.6rem 0.75rem",
-                borderRadius: 8,
-                border: "1px solid #ccc",
-              }}
             />
             <button
               type="submit"
+              className="btn btn-primary"
               disabled={busy || !input.trim()}
-              style={{
-                padding: "0.6rem 1.1rem",
-                borderRadius: 8,
-                border: "none",
-                background: "#111",
-                color: "#fff",
-                cursor: "pointer",
-              }}
             >
               {busy ? "..." : "Send"}
             </button>
           </form>
-        </>
-      )}
+        </section>
+
+        <CartPanel
+          cart={cart}
+          busy={busy}
+          onSetQuantity={handleSetQuantity}
+          onPreviewRequest={() => void sendChatText("preview my order")}
+        />
+      </div>
     </div>
   );
 }

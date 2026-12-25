@@ -259,6 +259,7 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
   let baseUrl: string;
   let mcpUrl: string;
   let currentClock = istDate(12, 0);
+  let currentChatTimeoutMs = 30_000;
   let lastModelTools: string[] = [];
   let nextModel: MockLanguageModelV4 = makeTextStreamModel("Hello!");
 
@@ -288,10 +289,13 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
       pool,
       commerce: { now: () => currentClock, enforceOpenHours: true },
       genie: {
-        modelName: "gemini-3.8-flash",
+        modelName: "gemini-3.5-flash-lite",
         modelFactory: () => nextModel,
         onModelToolsPrepared: (names) => {
           lastModelTools = names;
+        },
+        get chatTimeoutMs() {
+          return currentChatTimeoutMs;
         },
         get mcpUrl() {
           return boundMcpUrl;
@@ -392,7 +396,7 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
     ]);
     expect(turn1.pending_confirmation).not.toBeNull();
     expect(turn1.order).toBeNull();
-    expect(turn1.metrics.model).toBe("gemini-3.8-flash");
+    expect(turn1.metrics.model).toBe("gemini-3.5-flash-lite");
     expect(turn1.metrics.total_tokens).toBeGreaterThan(0);
     expect(turn1.metrics.latency_ms).toBeGreaterThanOrEqual(0);
     expect(turn1.metrics.tool_calls_count).toBe(2);
@@ -699,12 +703,52 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
     expect(res.order).toBeNull();
     expect(res.error?.code).toBe("LLM_RATE_LIMITED");
     expect(res.reply).toContain("No order was placed");
-    expect(res.metrics.model).toBe("gemini-3.8-flash");
+    expect(res.metrics.model).toBe("gemini-3.5-flash-lite");
 
     const orders = await getTestPool().query<{ count: number }>(
       "SELECT count(*)::int AS count FROM orders WHERE user_id = $1",
       [user.userId],
     );
     expect(orders.rows[0]!.count).toBe(0);
+  }, 30_000);
+
+  it("times out cleanly with LLM_TIMEOUT without placing or duplicating an order", async () => {
+    currentClock = istDate(12, 0);
+    currentChatTimeoutMs = 400;
+    const user = await createEvalUser();
+
+    nextModel = new MockLanguageModelV4({
+      doStream: async ({ abortSignal }) =>
+        new Promise((_resolve, reject) => {
+          const onAbort = () => {
+            const err = new Error("Request aborted due to timeout");
+            err.name = "AbortError";
+            reject(err);
+          };
+          if (abortSignal?.aborted) {
+            onAbort();
+            return;
+          }
+          abortSignal?.addEventListener("abort", onAbort, { once: true });
+        }),
+    });
+
+    try {
+      const res = await chatJson(user.token, [
+        { role: "user", content: "order something slow" },
+      ]);
+      expect(res.order).toBeNull();
+      expect(res.error?.code).toBe("LLM_TIMEOUT");
+      expect(res.reply).toContain("No order was placed");
+      expect(res.metrics.model).toBe("gemini-3.5-flash-lite");
+
+      const orders = await getTestPool().query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM orders WHERE user_id = $1",
+        [user.userId],
+      );
+      expect(orders.rows[0]!.count).toBe(0);
+    } finally {
+      currentChatTimeoutMs = 30_000;
+    }
   }, 30_000);
 });
