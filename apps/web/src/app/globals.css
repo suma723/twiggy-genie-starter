@@ -19,6 +19,7 @@
   --shadow: 0 4px 18px rgba(31, 23, 18, 0.06);
   --radius: 16px;
   --radius-sm: 10px;
+  --header-height: 60px;
 }
 
 [data-theme="dark"] {
@@ -74,21 +75,22 @@ a {
 .app-header {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 30;
+  width: 100%;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   box-shadow: var(--shadow);
+  flex-shrink: 0;
 }
 
 .header-inner {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 0.75rem 1rem;
+  width: 100%;
+  min-height: var(--header-height);
+  padding: 0.6rem 1.25rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  gap: 1rem;
 }
 
 .brand {
@@ -98,6 +100,8 @@ a {
   font-weight: 700;
   font-size: 1.15rem;
   color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .brand-dot {
@@ -111,13 +115,16 @@ a {
   justify-content: center;
   font-size: 0.9rem;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+  gap: 0.45rem;
+  flex-wrap: nowrap;
 }
 
 .nav-link {
@@ -126,7 +133,12 @@ a {
   font-size: 0.88rem;
   font-weight: 500;
   color: var(--text-muted);
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-links .btn {
+  white-space: nowrap;
 }
 
 .nav-link:hover,
@@ -394,6 +406,32 @@ a {
 
 .muted {
   color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .header-inner {
+    padding: 0.5rem 0.7rem;
+    gap: 0.4rem;
+    overflow-x: auto;
+  }
+
+  .brand {
+    font-size: 1rem;
+  }
+
+  .nav-links {
+    gap: 0.25rem;
+  }
+
+  .nav-link {
+    padding: 0.32rem 0.5rem;
+    font-size: 0.8rem;
+  }
+
+  .nav-links .btn-sm {
+    padding: 0.28rem 0.48rem;
+    font-size: 0.75rem;
+  }
 }
 
 @media (max-width: 768px) {
