@@ -4,8 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "echo \"Evals runner added in Module 8\"",
-    "typecheck": "echo \"No TypeScript files in @twiggy/evals yet\"",
-    "test": "echo \"No tests in @twiggy/evals yet\""
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "eval": "tsx src/runner.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@twiggy/core": "workspace:*",
+    "@twiggy/db": "workspace:*",
+    "@twiggy/server": "workspace:*",
+    "@twiggy/shared": "workspace:*",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10"
   }
 }
