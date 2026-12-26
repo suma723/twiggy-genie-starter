@@ -22,6 +22,15 @@ import {
   type BrowserSpeechRecognition,
   type SpeechLanguage,
 } from "../lib/speech";
+import {
+  appendUniqueMessages,
+  formatOrderStatusUpdate,
+  getBrowserSessionStorage,
+  loadChatState,
+  reconcileOrderSnapshot,
+  saveChatState,
+  type OrderSnapshotItem,
+} from "../lib/chat-storage";
 import { useSession } from "../lib/session";
 import { CartPanel } from "./CartPanel";
 import { ChefCatCelebration } from "./ChefCatCelebration";
@@ -167,6 +176,89 @@ export function GenieChat() {
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const speakRepliesRef = useRef(false);
   const speechLangRef = useRef<SpeechLanguage>("en-IN");
+  const hydratedUserIdRef = useRef<string | null>(null);
+  const lastOrderStatusesRef = useRef<Record<string, string>>({});
+  const messagesRef = useRef<UiMessage[]>([]);
+  const metaRef = useRef({
+    suggestionUsed: false,
+    usualDismissed: false,
+    celebratedOrderId: null as string | null,
+  });
+
+  const userId = profile?.user_id ?? null;
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    metaRef.current = {
+      suggestionUsed,
+      usualDismissed,
+      celebratedOrderId,
+    };
+  }, [suggestionUsed, usualDismissed, celebratedOrderId]);
+
+  const persistCurrentChat = useCallback(
+    (
+      targetUserId: string,
+      nextMessages?: UiMessage[],
+      nextStatuses?: Record<string, string>,
+      nextMeta?: Partial<typeof metaRef.current>,
+    ) => {
+      if (hydratedUserIdRef.current !== targetUserId) return;
+      saveChatState(getBrowserSessionStorage(), targetUserId, {
+        messages: nextMessages ?? messagesRef.current,
+        lastOrderStatuses: nextStatuses ?? lastOrderStatusesRef.current,
+        suggestionUsed: nextMeta?.suggestionUsed ?? metaRef.current.suggestionUsed,
+        usualDismissed: nextMeta?.usualDismissed ?? metaRef.current.usualDismissed,
+        celebratedOrderId:
+          nextMeta?.celebratedOrderId !== undefined
+            ? nextMeta.celebratedOrderId
+            : metaRef.current.celebratedOrderId,
+      });
+    },
+    [],
+  );
+
+  // Restore chat from per-user sessionStorage when returning to / or refreshing this tab.
+  // Never restores tokens or pending confirmation buttons (pending always comes from server).
+  useEffect(() => {
+    if (!ready || !token || !userId) {
+      if (ready && !token) {
+        hydratedUserIdRef.current = null;
+        lastOrderStatusesRef.current = {};
+      }
+      return;
+    }
+    if (hydratedUserIdRef.current === userId) return;
+
+    const restored = loadChatState(getBrowserSessionStorage(), userId);
+    hydratedUserIdRef.current = userId;
+    lastOrderStatusesRef.current = restored.lastOrderStatuses;
+    messagesRef.current = restored.messages;
+    metaRef.current = {
+      suggestionUsed: restored.suggestionUsed,
+      usualDismissed: restored.usualDismissed,
+      celebratedOrderId: restored.celebratedOrderId,
+    };
+
+    setPending(null);
+    setMessages(restored.messages);
+    setSuggestionUsed(restored.suggestionUsed);
+    setUsualDismissed(restored.usualDismissed);
+    setCelebratedOrderId(restored.celebratedOrderId);
+  }, [ready, token, userId]);
+
+  // Keep per-user sessionStorage updated as chat progresses in this tab.
+  useEffect(() => {
+    if (!userId || hydratedUserIdRef.current !== userId) return;
+    persistCurrentChat(userId, messages, lastOrderStatusesRef.current, {
+      suggestionUsed,
+      usualDismissed,
+      celebratedOrderId,
+    });
+  }, [userId, messages, suggestionUsed, usualDismissed, celebratedOrderId, persistCurrentChat]);
 
   useEffect(() => {
     speakRepliesRef.current = speakReplies;
@@ -277,7 +369,8 @@ export function GenieChat() {
       }>("/api/chat/state", { token });
       setPending(res.pending_confirmation);
     } catch {
-      // ignore
+      // Fail closed: never keep a stale preview button if server state cannot be verified.
+      setPending(null);
     }
   }, [token]);
 
@@ -360,8 +453,11 @@ export function GenieChat() {
   }, [token, refreshCart, refreshPendingState, loadSuggestion]);
 
   // Live order status updates pushed via SSE (Bearer auth header, auto-reconnect on drop).
+  // Reconciles initial snapshot against per-user sessionStorage so status changes that
+  // happened while browsing /orders still appear after returning to chat.
   useEffect(() => {
-    if (!token) return;
+    if (!token || !userId) return;
+    const activeUserId = userId;
     let cancelled = false;
     let retryDelayMs = 1500;
     let controller: AbortController | null = null;
@@ -405,27 +501,39 @@ export function GenieChat() {
             const payload = JSON.parse(raw) as {
               type?: string;
               previous_status?: string | null;
-              order?: {
-                order_id: string;
-                short_order_number: string;
-                restaurant_name: string;
-                status: string;
-              };
+              orders?: OrderSnapshotItem[];
+              order?: OrderSnapshotItem;
             };
-            if (payload.type === "order_status" && payload.order) {
+            if (payload.type === "snapshot" && Array.isArray(payload.orders)) {
+              const { nextStatuses, updates } = reconcileOrderSnapshot(
+                lastOrderStatusesRef.current,
+                payload.orders,
+              );
+              lastOrderStatusesRef.current = nextStatuses;
+              if (updates.length > 0) {
+                setMessages((prev) => appendUniqueMessages(prev, updates));
+              } else {
+                persistCurrentChat(activeUserId, undefined, nextStatuses);
+              }
+            } else if (payload.type === "order_status" && payload.order) {
               const o = payload.order;
-              const friendlyStatus = o.status.replace(/_/g, " ");
-              const line = payload.previous_status
-                ? `Live update: Order ${o.short_order_number} from ${o.restaurant_name} is now ${friendlyStatus}.`
-                : `Live update: New order ${o.short_order_number} from ${o.restaurant_name} (${friendlyStatus}).`;
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: `sse-${o.order_id}-${o.status}-${Date.now()}`,
-                  role: "assistant",
-                  content: line,
-                },
-              ]);
+              const prevStatus =
+                payload.previous_status ?? lastOrderStatusesRef.current[o.order_id] ?? null;
+              const nextStatuses = {
+                ...lastOrderStatusesRef.current,
+                [o.order_id]: o.status,
+              };
+              lastOrderStatusesRef.current = nextStatuses;
+              const updateMsg: UiMessage = {
+                id: `sse-${o.order_id}-${o.status}`,
+                role: "assistant",
+                content: formatOrderStatusUpdate(o, prevStatus),
+              };
+              setMessages((prev) => {
+                const next = appendUniqueMessages(prev, [updateMsg]);
+                persistCurrentChat(activeUserId, next, nextStatuses);
+                return next;
+              });
             }
           }
         }
@@ -447,7 +555,7 @@ export function GenieChat() {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       controller?.abort();
     };
-  }, [token]);
+  }, [token, userId, persistCurrentChat]);
 
   useEffect(() => {
     if (messages.length === 0 && !pending) return;
@@ -553,8 +661,20 @@ export function GenieChat() {
           } else if (event.type === "preview") {
             setPending(event.pending_confirmation ?? null);
           } else if (event.type === "order") {
-            const ord = (event as { order?: { order_id?: string } }).order;
+            const ord = (
+              event as { order?: { order_id?: string; status?: string } }
+            ).order;
             if (ord?.order_id) {
+              const nextStatuses = {
+                ...lastOrderStatusesRef.current,
+                [ord.order_id]: ord.status || "PLACED",
+              };
+              lastOrderStatusesRef.current = nextStatuses;
+              if (userId) {
+                persistCurrentChat(userId, undefined, nextStatuses, {
+                  celebratedOrderId: ord.order_id,
+                });
+              }
               setCelebratedOrderId(ord.order_id);
               setReorderNotice(null);
             }
@@ -654,6 +774,17 @@ export function GenieChat() {
         }),
       });
       if (data.order?.order_id) {
+        const nextStatuses = {
+          ...lastOrderStatusesRef.current,
+          [data.order.order_id]:
+            (data.order as { status?: string }).status || "PLACED",
+        };
+        lastOrderStatusesRef.current = nextStatuses;
+        if (userId) {
+          persistCurrentChat(userId, undefined, nextStatuses, {
+            celebratedOrderId: data.order.order_id,
+          });
+        }
         setCelebratedOrderId(data.order.order_id);
         setReorderNotice(null);
       }

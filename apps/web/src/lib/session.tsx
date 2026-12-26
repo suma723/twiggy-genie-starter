@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { apiFetch, type AuthUser, type Profile } from "./api";
+import { clearChatState, getBrowserSessionStorage } from "./chat-storage";
 
 const TOKEN_STORAGE_KEY = "twiggy_token";
 const PROFILE_STORAGE_KEY = "twiggy_profile";
@@ -63,6 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const clearSession = useCallback(() => {
     window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     writeCachedProfile(null);
+    clearChatState(getBrowserSessionStorage());
     setToken(null);
     setProfile(null);
     setSessionError(null);

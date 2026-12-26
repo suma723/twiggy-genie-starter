@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/lib/speech.test.ts"
+    "test": "node --test src/lib/speech.test.ts src/lib/chat-storage.test.ts"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
