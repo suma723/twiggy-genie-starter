@@ -8,6 +8,7 @@ import {
   cleanDisplayText,
   formatFoodPreference,
   type CartData,
+  type FoodSuggestionResponse,
   type UsualSuggestionResponse,
   type WeatherSuggestionResponse,
 } from "../lib/api";
@@ -82,6 +83,43 @@ interface UiMessage {
 }
 
 const CLIENT_CHAT_TIMEOUT_MS = 35_000;
+const SEEN_SUGGESTIONS_KEY = "twiggy_seen_suggestions_v1";
+const SUGGESTION_SEED_KEY = "twiggy_suggestion_seed_v1";
+
+function readSeenSuggestions(): string[] {
+  try {
+    const raw = window.localStorage.getItem(SEEN_SUGGESTIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === "string").slice(-10)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordSeenSuggestion(dishId: string): string[] {
+  try {
+    const prev = readSeenSuggestions().filter((id) => id !== dishId);
+    const next = [...prev, dishId].slice(-10);
+    window.localStorage.setItem(SEEN_SUGGESTIONS_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+function nextSuggestionSeed(): number {
+  try {
+    const prev = Number(window.localStorage.getItem(SUGGESTION_SEED_KEY) ?? "0");
+    const next = Number.isFinite(prev) ? prev + 1 : 1;
+    window.localStorage.setItem(SUGGESTION_SEED_KEY, String(next));
+    return next;
+  } catch {
+    return Math.floor(Math.random() * 100);
+  }
+}
 
 const EXAMPLE_PROMPTS = [
   {
@@ -245,19 +283,55 @@ export function GenieChat() {
     }
   }, [ready, token, router]);
 
+  const loadSuggestion = useCallback(
+    async (extraExclude: string[] = []) => {
+      if (!token) return;
+      const seen = Array.from(new Set([...readSeenSuggestions(), ...extraExclude]));
+      const seed = nextSuggestionSeed();
+      const qs = `?exclude=${encodeURIComponent(seen.join(","))}&seed=${seed}`;
+      try {
+        const res = await apiFetch<WeatherSuggestionResponse>(
+          `/api/suggestions/weather${qs}`,
+          { token },
+        );
+        if (res.suggestion) {
+          recordSeenSuggestion(res.suggestion.dish_id);
+          setWeatherData(res);
+          return;
+        }
+        const fallback = await apiFetch<FoodSuggestionResponse>(
+          `/api/suggestions/food${qs}`,
+          { token },
+        );
+        if (fallback.suggestion) {
+          recordSeenSuggestion(fallback.suggestion.dish_id);
+        }
+        setWeatherData({ weather: res.weather, suggestion: fallback.suggestion });
+      } catch {
+        try {
+          const fallback = await apiFetch<FoodSuggestionResponse>(
+            `/api/suggestions/food${qs}`,
+            { token },
+          );
+          if (fallback.suggestion) {
+            recordSeenSuggestion(fallback.suggestion.dish_id);
+          }
+          setWeatherData({ weather: null, suggestion: fallback.suggestion });
+        } catch {
+          setWeatherData({ weather: null, suggestion: null });
+        }
+      }
+    },
+    [token],
+  );
+
   useEffect(() => {
     if (!token) return;
     void refreshCart();
     void refreshPendingState();
 
     let active = true;
-    apiFetch<WeatherSuggestionResponse>("/api/suggestions/weather", { token })
-      .then((res) => {
-        if (active) setWeatherData(res);
-      })
-      .catch(() => {
-        if (active) setWeatherData({ weather: null, suggestion: null });
-      });
+    void loadSuggestion();
 
     apiFetch<UsualSuggestionResponse>("/api/suggestions/usual", { token })
       .then((res) => {
@@ -270,7 +344,7 @@ export function GenieChat() {
     return () => {
       active = false;
     };
-  }, [token, refreshCart, refreshPendingState]);
+  }, [token, refreshCart, refreshPendingState, loadSuggestion]);
 
   // Live order status updates pushed via SSE (Bearer auth header, auto-reconnect on drop).
   useEffect(() => {
@@ -742,33 +816,55 @@ export function GenieChat() {
                 )}
 
                 {suggestion && !suggestionUsed && (
-                  <button
-                    type="button"
-                    className="suggestion-card"
-                    disabled={busy}
-                    onClick={() => {
-                      setSuggestionUsed(true);
-                      void sendChatText(suggestion.prompt);
-                    }}
-                  >
-                    <span
+                  <div className="suggestion-card" style={{ cursor: "default" }}>
+                    <div
                       style={{
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                        color: "var(--accent)",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.03em",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "0.5rem",
                       }}
                     >
-                      Weather pick · {suggestion.restaurant_name}
-                    </span>
+                      <span
+                        style={{
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          color: "var(--accent)",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.03em",
+                        }}
+                      >
+                        {weatherData?.weather ? "Weather pick" : "Safe pick"} ·{" "}
+                        {suggestion.restaurant_name}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={busy}
+                        onClick={() => void loadSuggestion([suggestion.dish_id])}
+                      >
+                        Another pick
+                      </button>
+                    </div>
                     <span style={{ fontWeight: 700, fontSize: "0.98rem" }}>
                       {suggestion.dish_name} — ₹{suggestion.price} ({suggestion.eta_minutes} min)
                     </span>
                     <span className="muted" style={{ fontSize: "0.84rem" }}>
-                      {suggestion.reason} Tap to ask Genie (won&apos;t order automatically).
+                      {suggestion.reason} Tap Preview to ask Genie (won&apos;t order automatically).
                     </span>
-                  </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ width: "fit-content", marginTop: "0.2rem" }}
+                      disabled={busy}
+                      onClick={() => {
+                        setSuggestionUsed(true);
+                        void sendChatText(suggestion.prompt);
+                      }}
+                    >
+                      Preview suggestion
+                    </button>
+                  </div>
                 )}
 
                 <div className="example-grid" aria-label="Example prompts">

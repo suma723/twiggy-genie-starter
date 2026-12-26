@@ -19,6 +19,7 @@ export interface WeatherSuggestion {
   dish_name: string;
   restaurant_id: string;
   restaurant_name: string;
+  veg_type?: "veg" | "egg" | "nonveg";
   price: number;
   eta_minutes: number;
   spice_level: number;
@@ -61,6 +62,53 @@ function isHotFriendlyDish(name: string): boolean {
   return HOT_KEYWORDS.some((kw) => lower.includes(kw));
 }
 
+function parseExcludeIds(raw: string | undefined): Set<string> {
+  if (!raw) return new Set();
+  const ids = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => /^[A-Za-z0-9_-]{1,32}$/.test(s));
+  return new Set(ids);
+}
+
+function parseOptionalIndex(raw: string | undefined): number | null {
+  if (raw === undefined || raw.trim() === "") return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.floor(num);
+}
+
+interface SuggestionCandidate {
+  dish_id: string;
+  dish_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  veg_type: "veg" | "egg" | "nonveg";
+  price: number;
+  eta_minutes: number;
+  spice_level: number;
+  rating: number;
+  past_orders: number;
+  biryani_bonus: number;
+}
+
+function selectRotatingCandidate(
+  ranked: SuggestionCandidate[],
+  excludeIds: Set<string>,
+  seed: number | null,
+): SuggestionCandidate {
+  const fresh = excludeIds.size > 0
+    ? ranked.filter((c) => !excludeIds.has(c.dish_id))
+    : ranked;
+  const pool = fresh.length > 0 ? fresh : ranked;
+  if (seed === null) {
+    return pool[0]!;
+  }
+  // Rotate across the top safe candidates (up to 15) without calling the LLM.
+  const windowSize = Math.min(pool.length, 15);
+  return pool[seed % windowSize]!;
+}
+
 function buildReason(
   condition: WeatherCondition,
   temperatureC: number,
@@ -98,6 +146,88 @@ export function createSuggestionsRoutes(
     }
     const usual = await options.getCommerce().getUsual(userId);
     return c.json({ usual });
+  });
+
+  app.get("/food", async (c) => {
+    const userId = c.get("userId");
+    const profile = await getProfile(options.getDb(), userId);
+    if (!profile || !profile.suggestions_enabled) {
+      return c.json({ suggestion: null });
+    }
+
+    const excludeIds = parseExcludeIds(c.req.query("exclude"));
+    const seed = parseOptionalIndex(c.req.query("seed"));
+
+    const pastOrders = await options.getCommerce().listOrders(userId);
+    const pastCountByDish = new Map<string, number>();
+    for (const order of pastOrders) {
+      if (order.status === "CANCELLED") continue;
+      for (const item of order.items) {
+        pastCountByDish.set(
+          item.dish_id,
+          (pastCountByDish.get(item.dish_id) ?? 0) + 1,
+        );
+      }
+    }
+
+    const results = await options.getCommerce().searchRestaurants(
+      userId,
+      profile.default_budget !== null
+        ? { max_price: profile.default_budget }
+        : {},
+    );
+
+    const candidates: SuggestionCandidate[] = [];
+    for (const group of results) {
+      for (const dish of group.matching_dishes) {
+        candidates.push({
+          dish_id: dish.id,
+          dish_name: dish.name,
+          restaurant_id: group.restaurant.id,
+          restaurant_name: group.restaurant.name,
+          veg_type: dish.veg_type,
+          price: dish.price,
+          eta_minutes: dish.eta_minutes,
+          spice_level: dish.spice_level,
+          rating: dish.rating,
+          past_orders: pastCountByDish.get(dish.id) ?? 0,
+          biryani_bonus: 0,
+        });
+      }
+    }
+
+    if (candidates.length === 0) {
+      return c.json({ suggestion: null });
+    }
+
+    candidates.sort((a, b) => {
+      if (b.past_orders !== a.past_orders) {
+        return b.past_orders - a.past_orders;
+      }
+      if (b.rating !== a.rating) {
+        return b.rating - a.rating;
+      }
+      return a.eta_minutes - b.eta_minutes;
+    });
+
+    const top = selectRotatingCandidate(candidates, excludeIds, seed);
+    const fav =
+      top.past_orders > 0 ? ` — ordered ${top.past_orders}x before` : "";
+    const suggestion: WeatherSuggestion = {
+      dish_id: top.dish_id,
+      dish_name: top.dish_name,
+      restaurant_id: top.restaurant_id,
+      restaurant_name: top.restaurant_name,
+      veg_type: top.veg_type,
+      price: top.price,
+      eta_minutes: top.eta_minutes,
+      spice_level: top.spice_level,
+      past_orders: top.past_orders,
+      reason: `Safe, open pick in ${profile.city} (${top.rating.toFixed(1)}★)${fav}.`,
+      prompt: `I'd like to preview ${top.dish_name} from ${top.restaurant_name}`,
+    };
+
+    return c.json({ suggestion });
   });
 
   app.get("/weather", async (c) => {
@@ -174,20 +304,10 @@ export function createSuggestionsRoutes(
       .getCommerce()
       .searchRestaurants(userId, searchFilters);
 
-    interface Candidate {
-      dish_id: string;
-      dish_name: string;
-      restaurant_id: string;
-      restaurant_name: string;
-      price: number;
-      eta_minutes: number;
-      spice_level: number;
-      rating: number;
-      past_orders: number;
-      biryani_bonus: number;
-    }
+    const excludeIds = parseExcludeIds(c.req.query("exclude"));
+    const seed = parseOptionalIndex(c.req.query("seed"));
 
-    const candidates: Candidate[] = [];
+    const candidates: SuggestionCandidate[] = [];
     for (const group of results) {
       for (const dish of group.matching_dishes) {
         if (weather.condition === "hot" && !isHotFriendlyDish(dish.name)) {
@@ -202,6 +322,7 @@ export function createSuggestionsRoutes(
           dish_name: dish.name,
           restaurant_id: group.restaurant.id,
           restaurant_name: group.restaurant.name,
+          veg_type: dish.veg_type,
           price: dish.price,
           eta_minutes: dish.eta_minutes,
           spice_level: dish.spice_level,
@@ -231,12 +352,13 @@ export function createSuggestionsRoutes(
       return a.eta_minutes - b.eta_minutes;
     });
 
-    const top = candidates[0]!;
+    const top = selectRotatingCandidate(candidates, excludeIds, seed);
     const suggestion: WeatherSuggestion = {
       dish_id: top.dish_id,
       dish_name: top.dish_name,
       restaurant_id: top.restaurant_id,
       restaurant_name: top.restaurant_name,
+      veg_type: top.veg_type,
       price: top.price,
       eta_minutes: top.eta_minutes,
       spice_level: top.spice_level,

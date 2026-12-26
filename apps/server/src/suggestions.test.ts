@@ -228,4 +228,57 @@ describe("Module 7: Weather suggestions (/api/suggestions/weather)", () => {
     expect(offRes.status).toBe(200);
     expect(await offRes.json()).toEqual({ weather: null, suggestion: null });
   }, 30_000);
+
+  it("rotates weather and food suggestions across safe, open, in-budget dishes without calling an LLM", async () => {
+    const app = createApp({
+      pool: getTestPool(),
+      commerce: { now: () => istDate(12, 0), enforceOpenHours: true },
+      suggestions: {
+        fetchImpl: mockWeatherFetch(24, 0, 0),
+      },
+    });
+    const user = await createEvalUser(app, {
+      diet: "veg",
+      allergens: ["peanut"],
+      city: "Bengaluru",
+      budget: 350,
+    });
+
+    const seenWeather = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      const qs =
+        seenWeather.size > 0
+          ? `?exclude=${encodeURIComponent(Array.from(seenWeather).join(","))}&seed=${i}`
+          : `?seed=${i}`;
+      const res = await app.request(`/api/suggestions/weather${qs}`, {
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as { suggestion: WeatherSuggestion };
+      expect(data.suggestion).not.toBeNull();
+      expect(data.suggestion.price).toBeLessThanOrEqual(350);
+      expect(data.suggestion.veg_type).toBe("veg");
+      seenWeather.add(data.suggestion.dish_id);
+    }
+    expect(seenWeather.size).toBe(3);
+
+    // /api/suggestions/food rotates too without Open-Meteo or LLM
+    const seenFood = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      const qs =
+        seenFood.size > 0
+          ? `?exclude=${encodeURIComponent(Array.from(seenFood).join(","))}`
+          : "";
+      const res = await app.request(`/api/suggestions/food${qs}`, {
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as { suggestion: WeatherSuggestion };
+      expect(data.suggestion).not.toBeNull();
+      expect(data.suggestion.price).toBeLessThanOrEqual(350);
+      expect(data.suggestion.veg_type).toBe("veg");
+      seenFood.add(data.suggestion.dish_id);
+    }
+    expect(seenFood.size).toBe(3);
+  }, 30_000);
 });

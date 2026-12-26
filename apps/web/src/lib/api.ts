@@ -163,6 +163,20 @@ export interface UsualSuggestionResponse {
   } | null;
 }
 
+export interface SuggestionDish {
+  dish_id: string;
+  dish_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  veg_type?: "veg" | "egg" | "nonveg";
+  price: number;
+  eta_minutes: number;
+  spice_level: number;
+  past_orders: number;
+  reason: string;
+  prompt: string;
+}
+
 export interface WeatherSuggestionResponse {
   weather: {
     temperature_c: number;
@@ -170,18 +184,11 @@ export interface WeatherSuggestionResponse {
     weather_code: number;
     condition: "rain" | "cold" | "hot" | "mild";
   } | null;
-  suggestion: {
-    dish_id: string;
-    dish_name: string;
-    restaurant_id: string;
-    restaurant_name: string;
-    price: number;
-    eta_minutes: number;
-    spice_level: number;
-    past_orders: number;
-    reason: string;
-    prompt: string;
-  } | null;
+  suggestion: SuggestionDish | null;
+}
+
+export interface FoodSuggestionResponse {
+  suggestion: SuggestionDish | null;
 }
 
 export function shortOrderNumber(orderId: string): string {
