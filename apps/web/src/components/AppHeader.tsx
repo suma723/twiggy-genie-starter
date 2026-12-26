@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSession } from "../lib/session";
+import { BrandLogo } from "./BrandLogo";
 
 export function AppHeader() {
   const pathname = usePathname();
@@ -18,10 +19,8 @@ export function AppHeader() {
     <header className="app-header">
       <div className="header-inner">
         <Link href="/" className="brand font-heading">
-          <span className="brand-dot" aria-hidden="true">
-            T
-          </span>
-          Twiggy Genie
+          <BrandLogo size={30} />
+          <span>Twiggy Genie</span>
         </Link>
 
         <nav className="nav-links" aria-label="Main navigation">

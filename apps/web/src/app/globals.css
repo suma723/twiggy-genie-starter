@@ -847,6 +847,68 @@ a {
   font-weight: 600;
 }
 
+.chef-cat-card {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.8rem 1rem;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--accent);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  flex-wrap: wrap;
+}
+
+.chef-cat-stage {
+  width: 108px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.chef-cat-runner {
+  animation: cat-scurry 1.6s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+.cat-tail {
+  animation: cat-wag 0.8s ease-in-out infinite;
+  transform-origin: 22px 57px;
+}
+
+.cat-steam,
+.cat-steam-2 {
+  animation: steam-rise 1.4s ease-in-out infinite;
+}
+
+.cat-steam-2 {
+  animation-delay: 0.45s;
+}
+
+@keyframes cat-scurry {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-4px) rotate(1deg); }
+}
+
+@keyframes cat-wag {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(12deg); }
+}
+
+@keyframes steam-rise {
+  0% { opacity: 0.25; transform: translateY(2px); }
+  50% { opacity: 1; transform: translateY(-2px); }
+  100% { opacity: 0.25; transform: translateY(-5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chef-cat-runner,
+  .cat-tail,
+  .cat-steam,
+  .cat-steam-2 {
+    animation: none;
+  }
+}
+
 @media (max-width: 640px) {
   .header-inner {
     padding: 0.5rem 0.7rem;

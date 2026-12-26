@@ -24,6 +24,7 @@ import {
 } from "../lib/speech";
 import { useSession } from "../lib/session";
 import { CartPanel } from "./CartPanel";
+import { ChefCatCelebration } from "./ChefCatCelebration";
 import { VegDot } from "./VegDot";
 
 interface ToolTraceEntry {
@@ -153,6 +154,7 @@ export function GenieChat() {
   const [usualDismissed, setUsualDismissed] = useState(false);
   const [suggestionUsed, setSuggestionUsed] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | null>(null);
+  const [celebratedOrderId, setCelebratedOrderId] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [sttSupported, setSttSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
@@ -550,6 +552,12 @@ export function GenieChat() {
             );
           } else if (event.type === "preview") {
             setPending(event.pending_confirmation ?? null);
+          } else if (event.type === "order") {
+            const ord = (event as { order?: { order_id?: string } }).order;
+            if (ord?.order_id) {
+              setCelebratedOrderId(ord.order_id);
+              setReorderNotice(null);
+            }
           } else if (event.type === "metrics" && event.metrics) {
             setMessages((prev) =>
               prev.map((m) =>
@@ -633,6 +641,7 @@ export function GenieChat() {
     try {
       const data = await apiFetch<{
         reply?: string;
+        order?: { order_id?: string } | null;
         tool_trace?: ToolTraceEntry[];
         pending_confirmation?: PendingConfirmation | null;
         metrics?: ChatMetrics;
@@ -644,6 +653,10 @@ export function GenieChat() {
           messages: history,
         }),
       });
+      if (data.order?.order_id) {
+        setCelebratedOrderId(data.order.order_id);
+        setReorderNotice(null);
+      }
       const cleanReply = cleanDisplayText(data.reply || "Done.");
       setPending(data.pending_confirmation ?? null);
       setMessages((prev) => [
@@ -947,6 +960,13 @@ export function GenieChat() {
                 )}
               </div>
             ))}
+
+            {celebratedOrderId && (
+              <ChefCatCelebration
+                orderId={celebratedOrderId}
+                onDismiss={() => setCelebratedOrderId(null)}
+              />
+            )}
 
             {pending && (
               <div className="preview-card">
