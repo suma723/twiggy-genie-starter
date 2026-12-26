@@ -24,6 +24,7 @@ import {
 } from "../lib/speech";
 import { useSession } from "../lib/session";
 import { CartPanel } from "./CartPanel";
+import { VegDot } from "./VegDot";
 
 interface ToolTraceEntry {
   tool: string;
@@ -151,6 +152,7 @@ export function GenieChat() {
   const [usualData, setUsualData] = useState<UsualSuggestionResponse | null>(null);
   const [usualDismissed, setUsualDismissed] = useState(false);
   const [suggestionUsed, setSuggestionUsed] = useState(false);
+  const [reorderNotice, setReorderNotice] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [sttSupported, setSttSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
@@ -327,6 +329,15 @@ export function GenieChat() {
 
   useEffect(() => {
     if (!token) return;
+    try {
+      const notice = window.sessionStorage.getItem("twiggy_reorder_notice");
+      if (notice) {
+        setReorderNotice(notice);
+        window.sessionStorage.removeItem("twiggy_reorder_notice");
+      }
+    } catch {
+      // ignore
+    }
     void refreshCart();
     void refreshPendingState();
 
@@ -846,8 +857,11 @@ export function GenieChat() {
                         Another pick
                       </button>
                     </div>
-                    <span style={{ fontWeight: 700, fontSize: "0.98rem" }}>
-                      {suggestion.dish_name} — ₹{suggestion.price} ({suggestion.eta_minutes} min)
+                    <span style={{ fontWeight: 700, fontSize: "0.98rem", display: "inline-flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                      <VegDot vegType={suggestion.veg_type} />
+                      <span>
+                        {suggestion.dish_name} — ₹{suggestion.price} ({suggestion.eta_minutes} min)
+                      </span>
                     </span>
                     <span className="muted" style={{ fontSize: "0.84rem" }}>
                       {suggestion.reason} Tap Preview to ask Genie (won&apos;t order automatically).
@@ -936,6 +950,11 @@ export function GenieChat() {
 
             {pending && (
               <div className="preview-card">
+                {reorderNotice && (
+                  <div className="alert-warning" style={{ marginBottom: "0.55rem", fontSize: "0.82rem" }}>
+                    {reorderNotice}
+                  </div>
+                )}
                 <div
                   style={{
                     display: "flex",
@@ -955,14 +974,27 @@ export function GenieChat() {
                 </div>
                 <ul
                   style={{
+                    listStyle: "none",
                     margin: "0 0 0.55rem",
-                    paddingLeft: "1.15rem",
+                    padding: 0,
+                    display: "grid",
+                    gap: "0.25rem",
                     fontSize: "0.9rem",
                   }}
                 >
                   {pending.preview.items.map((item) => (
-                    <li key={item.dish_id}>
-                      {item.quantity} × {item.name} — ₹{item.line_total}
+                    <li
+                      key={item.dish_id}
+                      style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}
+                    >
+                      <VegDot
+                        vegType={
+                          (item as { veg_type?: "veg" | "egg" | "nonveg" }).veg_type
+                        }
+                      />
+                      <span>
+                        {item.quantity} × {item.name} — ₹{item.line_total}
+                      </span>
                     </li>
                   ))}
                 </ul>

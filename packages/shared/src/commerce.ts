@@ -172,6 +172,7 @@ export interface OrderPreviewOutput {
 export interface OrderItemOutput {
   dish_id: string;
   name: string;
+  veg_type?: "veg" | "egg" | "nonveg";
   quantity: number;
   unit_price: number;
   line_total: number;

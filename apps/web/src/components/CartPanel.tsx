@@ -1,6 +1,7 @@
 "use client";
 
 import type { CartData } from "../lib/api";
+import { VegDot } from "./VegDot";
 
 interface CartPanelProps {
   cart: CartData | null;
@@ -94,7 +95,10 @@ export function CartPanel({
                     fontSize: "0.9rem",
                   }}
                 >
-                  <span style={{ fontWeight: 600 }}>{item.name}</span>
+                  <span style={{ fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+                    <VegDot vegType={item.veg_type} />
+                    <span>{item.name}</span>
+                  </span>
                   <span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
                     ₹{item.line_total}
                   </span>

@@ -2,12 +2,46 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { VegDot } from "../../components/VegDot";
 import {
   apiFetch,
   shortOrderNumber,
   type OrderSummary,
 } from "../../lib/api";
 import { useSession } from "../../lib/session";
+
+const ORDER_STEPS: Array<{ key: OrderSummary["status"]; label: string }> = [
+  { key: "PLACED", label: "Placed" },
+  { key: "ACCEPTED", label: "Accepted" },
+  { key: "PREPARING", label: "Preparing" },
+  { key: "OUT_FOR_DELIVERY", label: "On the way" },
+  { key: "DELIVERED", label: "Delivered" },
+];
+
+function OrderProgressBar({ status }: { status: OrderSummary["status"] }) {
+  if (status === "CANCELLED") {
+    return (
+      <div className="order-progress-cancelled" role="status">
+        This order was cancelled.
+      </div>
+    );
+  }
+  const activeIdx = ORDER_STEPS.findIndex((s) => s.key === status);
+  return (
+    <ol className="order-progress" aria-label={`Order status: ${status.replace(/_/g, " ")}`}>
+      {ORDER_STEPS.map((step, idx) => {
+        const state =
+          idx < activeIdx ? "done" : idx === activeIdx ? "current" : "upcoming";
+        return (
+          <li key={step.key} className={`order-progress-step ${state}`}>
+            <span className="order-progress-dot" aria-hidden="true" />
+            <span className="order-progress-label">{step.label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function statusBadgeClass(status: OrderSummary["status"]): string {
   switch (status) {
@@ -59,6 +93,41 @@ export default function OrdersPage() {
     const id = window.setInterval(() => void loadOrders(), 15_000);
     return () => window.clearInterval(id);
   }, [token, loadOrders]);
+
+  async function handleReorder(orderId: string) {
+    if (!token) return;
+    setBusyId(orderId);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        price_changes?: Array<{
+          dish_id: string;
+          name: string;
+          old_price: number;
+          new_price: number;
+        }>;
+      }>(`/api/orders/${orderId}/reorder`, {
+        method: "POST",
+        token,
+      });
+      if (res.price_changes && res.price_changes.length > 0) {
+        const note = res.price_changes
+          .map((c) => `${c.name}: ₹${c.old_price} -> ₹${c.new_price}`)
+          .join(", ");
+        window.sessionStorage.setItem("twiggy_reorder_notice", `Price updated since last order — ${note}`);
+      } else {
+        window.sessionStorage.removeItem("twiggy_reorder_notice");
+      }
+      // Goes to chat preview only — never places an order without "yes".
+      router.push("/");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not reorder this order.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function handleCancel(orderId: string) {
     if (!token) return;
@@ -159,10 +228,18 @@ export default function OrdersPage() {
                   </span>
                 </div>
 
-                <ul style={{ margin: "0.2rem 0", paddingLeft: "1.15rem", fontSize: "0.9rem" }}>
+                <OrderProgressBar status={order.status} />
+
+                <ul style={{ listStyle: "none", margin: "0.2rem 0", padding: 0, display: "grid", gap: "0.3rem", fontSize: "0.9rem" }}>
                   {order.items.map((item) => (
-                    <li key={item.dish_id}>
-                      {item.quantity} × {item.name} — ₹{item.line_total}
+                    <li
+                      key={item.dish_id}
+                      style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
+                    >
+                      <VegDot vegType={item.veg_type} />
+                      <span>
+                        {item.quantity} × {item.name} — ₹{item.line_total}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -172,21 +249,33 @@ export default function OrdersPage() {
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    gap: "0.5rem",
+                    flexWrap: "wrap",
                     paddingTop: "0.4rem",
                     borderTop: "1px solid var(--border)",
                   }}
                 >
                   <strong>Total: ₹{order.total}</strong>
-                  {canCancel && (
+                  <div style={{ display: "flex", gap: "0.45rem" }}>
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
+                      className="btn btn-primary btn-sm"
                       disabled={busyId === order.order_id}
-                      onClick={() => void handleCancel(order.order_id)}
+                      onClick={() => void handleReorder(order.order_id)}
                     >
-                      {busyId === order.order_id ? "Cancelling..." : "Cancel order"}
+                      {busyId === order.order_id ? "Preparing..." : "Reorder"}
                     </button>
-                  )}
+                    {canCancel && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        disabled={busyId === order.order_id}
+                        onClick={() => void handleCancel(order.order_id)}
+                      >
+                        {busyId === order.order_id ? "Cancelling..." : "Cancel order"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             );

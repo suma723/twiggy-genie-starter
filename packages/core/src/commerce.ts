@@ -881,6 +881,7 @@ export function createCommerceService(
           items: orderItems.map((i) => ({
             dish_id: i.dish_id,
             name: i.name,
+            veg_type: i.veg_type,
             quantity: i.quantity,
             unit_price: i.unit_price,
             line_total: i.unit_price * i.quantity,
@@ -983,6 +984,103 @@ export function createCommerceService(
         status: "CANCELLED",
         cancelled_at: now.toISOString(),
       };
+    },
+
+    async reorder(
+      userId: string,
+      orderId: string,
+    ): Promise<{
+      preview: OrderPreviewOutput;
+      price_changes: Array<{
+        dish_id: string;
+        name: string;
+        old_price: number;
+        new_price: number;
+      }>;
+    }> {
+      const profile = await requireProfile(pool, userId);
+      const order = await getOrderForUser(pool, userId, orderId);
+      if (!order) {
+        throw new CommerceError("NOT_FOUND", "Order not found.", 404);
+      }
+
+      const pastItems = await getOrderItemsForOrders(pool, [order.id]);
+      if (pastItems.length === 0) {
+        throw new CommerceError(
+          "NOT_FOUND",
+          "Order has no items to reorder.",
+          404,
+        );
+      }
+
+      const restaurant = await getPublicRestaurantById(pool, order.restaurant_id);
+      if (!restaurant) {
+        throw new CommerceError("NOT_FOUND", "Restaurant not found.", 404);
+      }
+
+      const now = getNow();
+      assertProfileCity(restaurant, profile);
+      assertOpen(restaurant, now);
+
+      const rawCart = await loadUserCart(pool, userId);
+      const excludedAllergens = rawCart.excludedAllergens ?? [];
+
+      const verifiedDishes: Array<{
+        dish_id: string;
+        name: string;
+        quantity: number;
+        old_price: number;
+        new_price: number;
+      }> = [];
+
+      // Validate ALL dishes against fresh profile diet/food_types/allergens before replacing cart.
+      for (const pastItem of pastItems) {
+        const dish = await getDishById(pool, pastItem.dish_id);
+        if (!dish) {
+          throw new CommerceError(
+            "NOT_FOUND",
+            `Dish "${pastItem.name}" is no longer available.`,
+            404,
+          );
+        }
+        assertDishAllowed(dish, profile, excludedAllergens);
+        verifiedDishes.push({
+          dish_id: dish.id,
+          name: dish.name,
+          quantity: pastItem.quantity,
+          old_price: pastItem.unit_price,
+          new_price: dish.price,
+        });
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const cart = await ensureUserCart(client, userId);
+        await clearCartItems(client, cart.id, userId);
+        await syncCartRestaurant(client, cart.id, userId, restaurant.id);
+        for (const item of verifiedDishes) {
+          await setCartItemQuantity(client, cart.id, item.dish_id, item.quantity);
+        }
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      } finally {
+        client.release();
+      }
+
+      const preview = await this.previewOrder(userId, {});
+      const price_changes = verifiedDishes
+        .filter((d) => d.old_price !== d.new_price)
+        .map((d) => ({
+          dish_id: d.dish_id,
+          name: d.name,
+          old_price: d.old_price,
+          new_price: d.new_price,
+        }));
+
+      return { preview, price_changes };
     },
 
     async getUsual(userId: string): Promise<UsualDishRecommendation | null> {

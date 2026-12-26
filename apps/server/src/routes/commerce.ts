@@ -1,4 +1,5 @@
-import { CommerceError, type CommerceService } from "@twiggy/core";
+import { computeCartHash, CommerceError, type CommerceService } from "@twiggy/core";
+import { upsertPendingConfirmation } from "@twiggy/db";
 import {
   AddToCartRequestSchema,
   MenuQuerySchema,
@@ -363,6 +364,58 @@ export function createCommerceRoutes(
         idCheck.data,
       );
       return c.json(tracking);
+    } catch (err) {
+      return handleCommerceError(c, err);
+    }
+  });
+
+  orders.post("/:id/reorder", async (c) => {
+    const idCheck = UuidSchema.safeParse(c.req.param("id"));
+    if (!idCheck.success) {
+      return c.json({ error: "NOT_FOUND", message: "Order not found." }, 404);
+    }
+    try {
+      const userId = c.get("userId");
+      const { preview, price_changes } = await getCommerce().reorder(
+        userId,
+        idCheck.data,
+      );
+      const cartHash = computeCartHash(
+        preview.restaurant.id,
+        preview.items.map((item) => ({
+          dish_id: item.dish_id,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+        })),
+      );
+      const stored = await upsertPendingConfirmation(getDb(), {
+        userId,
+        confirmationId: preview.confirmation_id,
+        stage: "AWAITING_PREVIEW_CONFIRM",
+        cartHash,
+        total: preview.total,
+        budgetLimit: preview.budget_limit,
+        overBudget: preview.over_budget,
+        overBudgetBy: preview.over_budget_by,
+        requiresHighValue: preview.requires_high_value_confirmation,
+        preview,
+        expiresAt: new Date(preview.expires_at),
+      });
+      return c.json({
+        preview,
+        price_changes,
+        pending_confirmation: {
+          confirmation_id: stored.confirmation_id,
+          stage: stored.stage,
+          total: stored.total,
+          budget_limit: stored.budget_limit,
+          over_budget: stored.over_budget,
+          over_budget_by: stored.over_budget_by,
+          requires_high_value: stored.requires_high_value,
+          expires_at: stored.expires_at,
+          preview: stored.preview,
+        },
+      });
     } catch (err) {
       return handleCommerceError(c, err);
     }

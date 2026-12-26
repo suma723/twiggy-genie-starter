@@ -736,6 +736,117 @@ a {
   border: none;
 }
 
+.veg-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1.5px solid #0f4d2e;
+  flex-shrink: 0;
+}
+
+.veg-dot-inner {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0f4d2e;
+}
+
+.veg-dot-egg {
+  border-color: #b45309;
+}
+
+.veg-dot-egg .veg-dot-inner {
+  background: #f2b705;
+  border: 1px solid #b45309;
+}
+
+.veg-dot-nonveg {
+  border-color: #c62828;
+}
+
+.veg-dot-nonveg .veg-dot-inner {
+  background: #c62828;
+}
+
+.order-progress {
+  list-style: none;
+  margin: 0.35rem 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.order-progress-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.order-progress-step::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: -50%;
+  width: 100%;
+  height: 2px;
+  background: var(--border);
+  z-index: 0;
+}
+
+.order-progress-step:first-child::before {
+  display: none;
+}
+
+.order-progress-step.done::before,
+.order-progress-step.current::before {
+  background: var(--accent);
+}
+
+.order-progress-dot {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--border);
+}
+
+.order-progress-step.done .order-progress-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.order-progress-step.current .order-progress-dot {
+  background: var(--bg);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.order-progress-step.done .order-progress-label,
+.order-progress-step.current .order-progress-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.order-progress-cancelled {
+  font-size: 0.82rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 600;
+}
+
 @media (max-width: 640px) {
   .header-inner {
     padding: 0.5rem 0.7rem;

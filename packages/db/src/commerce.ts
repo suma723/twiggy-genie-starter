@@ -481,6 +481,7 @@ export async function getOrderItemsForOrders(
     order_id: string;
     dish_id: string;
     name: string;
+    veg_type: "veg" | "egg" | "nonveg";
     quantity: number;
     unit_price: number;
     prep_minutes: number;
@@ -491,12 +492,13 @@ export async function getOrderItemsForOrders(
     order_id: string;
     dish_id: string;
     name: string;
+    veg_type: "veg" | "egg" | "nonveg";
     quantity: number;
     unit_price: number;
     prep_minutes: number;
   }>(
     `SELECT
-       oi.order_id, oi.dish_id, d.name, oi.quantity, oi.unit_price, d.prep_minutes
+       oi.order_id, oi.dish_id, d.name, d.veg_type, oi.quantity, oi.unit_price, d.prep_minutes
      FROM order_items oi
      JOIN dishes d ON d.id = oi.dish_id
      WHERE oi.order_id = ANY($1::uuid[])
@@ -507,6 +509,7 @@ export async function getOrderItemsForOrders(
     order_id: r.order_id,
     dish_id: r.dish_id,
     name: r.name,
+    veg_type: r.veg_type,
     quantity: Number(r.quantity),
     unit_price: Number(r.unit_price),
     prep_minutes: Number(r.prep_minutes),
