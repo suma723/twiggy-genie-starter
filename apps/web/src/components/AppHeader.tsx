@@ -19,7 +19,7 @@ export function AppHeader() {
     <header className="app-header">
       <div className="header-inner">
         <Link href="/" className="brand font-heading">
-          <BrandLogo size={30} />
+          <BrandLogo size={32} />
           <span>Twiggy Genie</span>
         </Link>
 
@@ -55,7 +55,7 @@ export function AppHeader() {
               </Link>
               <Link
                 href="/signup"
-                className={`nav-link ${pathname === "/signup" ? "active" : ""}`}
+                className="btn btn-primary btn-sm"
               >
                 Sign up
               </Link>

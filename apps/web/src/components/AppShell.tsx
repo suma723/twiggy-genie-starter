@@ -2,18 +2,28 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { useSession } from "../lib/session";
 import { AppHeader } from "./AppHeader";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const isChat = pathname === "/";
+  const { ready, token } = useSession();
+
+  const isHome = pathname === "/";
+  const isChat = isHome && ready && Boolean(token);
+  const isLanding = isHome && !isChat;
+
+  const frameClass = isChat ? "app-frame app-frame-chat" : "app-frame";
+  const mainClass = isChat
+    ? "page-shell-chat"
+    : isLanding
+      ? "page-shell-landing"
+      : "page-shell";
 
   return (
-    <div className={isChat ? "app-frame app-frame-chat" : "app-frame"}>
+    <div className={frameClass}>
       <AppHeader />
-      <main className={isChat ? "page-shell-chat" : "page-shell"}>
-        {children}
-      </main>
+      <main className={mainClass}>{children}</main>
     </div>
   );
 }
