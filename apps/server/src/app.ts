@@ -28,6 +28,7 @@ export interface CreateAppOptions {
   genie?: {
     mcpUrl?: string;
     modelName?: string;
+    fallbackModelName?: string | null;
     chatTimeoutMs?: number;
     modelFactory?: (modelName: string) => LanguageModel;
     onModelToolsPrepared?: (toolNames: string[]) => void;
@@ -173,6 +174,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
         commerce: getCommerce(),
         mcpUrl: resolveInternalMcpUrl(options.genie?.mcpUrl),
         modelName: options.genie?.modelName,
+        fallbackModelName: options.genie?.fallbackModelName,
         chatTimeoutMs: options.genie?.chatTimeoutMs,
         now: options.commerce?.now,
         modelFactory: options.genie?.modelFactory,

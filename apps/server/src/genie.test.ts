@@ -12,6 +12,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
 import {
+  classifyLlmError,
   compactSearchResultsForModel,
   MAX_DISHES_PER_RESTAURANT_FOR_MODEL,
   MAX_SEARCH_RESTAURANTS_FOR_MODEL,
@@ -268,6 +269,11 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
   let lastModelTools: string[] = [];
   let nextModel: MockLanguageModelV4 = makeTextStreamModel("Hello!");
 
+  let currentFallbackModel: string | null = null;
+  let modelFactoryOverride:
+    | ((modelName: string) => ReturnType<typeof makeTextStreamModel>)
+    | null = null;
+
   beforeAll(async () => {
     const pool = getTestPool();
     await runMigrations(pool);
@@ -295,7 +301,11 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
       commerce: { now: () => currentClock, enforceOpenHours: true },
       genie: {
         modelName: "gemini-3.5-flash-lite",
-        modelFactory: () => nextModel,
+        get fallbackModelName() {
+          return currentFallbackModel;
+        },
+        modelFactory: (name: string) =>
+          modelFactoryOverride ? modelFactoryOverride(name) : nextModel,
         onModelToolsPrepared: (names) => {
           lastModelTools = names;
         },
@@ -756,6 +766,141 @@ describe("Module 6: Genie agent (/api/chat) over real /mcp and Postgres", () => 
       currentChatTimeoutMs = 30_000;
     }
   }, 30_000);
+
+  it("retries once on per-minute 429 and falls back to gemini-3.1-flash-lite on daily 429 without duplicating actions", async () => {
+    currentClock = istDate(12, 0);
+    const user = await createEvalUser();
+
+    // 1. Per-minute 429 retries once on primary model and succeeds.
+    const callsMinute: string[] = [];
+    currentFallbackModel = "gemini-3.1-flash-lite";
+    modelFactoryOverride = (name) => {
+      callsMinute.push(name);
+      if (callsMinute.length === 1) {
+        return new MockLanguageModelV4({
+          doStream: async () => {
+            throw Object.assign(new Error("429 Too Many Requests. Retry in 0.1s"), {
+              statusCode: 429,
+            });
+          },
+        });
+      }
+      return makeTextStreamModel("Recovered after brief retry.");
+    };
+
+    try {
+      const minuteRes = await chatJson(user.token, [
+        { role: "user", content: "hello" },
+      ]);
+      expect(minuteRes.error).toBeUndefined();
+      expect(minuteRes.reply).toContain("Recovered");
+      expect(minuteRes.metrics.model).toBe("gemini-3.5-flash-lite");
+      expect(callsMinute).toEqual([
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+      ]);
+
+      // 2. Daily 429 switches immediately to GEMINI_FALLBACK_MODEL.
+      const callsDaily: string[] = [];
+      modelFactoryOverride = (name) => {
+        callsDaily.push(name);
+        if (name === "gemini-3.5-flash-lite") {
+          return new MockLanguageModelV4({
+            doStream: async () => {
+              throw Object.assign(
+                new Error("Quota exceeded: requests per day (RPD)"),
+                { statusCode: 429 },
+              );
+            },
+          });
+        }
+        return makeTextStreamModel("Answered by fallback model.");
+      };
+      const dailyRes = await chatJson(user.token, [
+        { role: "user", content: "hello again" },
+      ]);
+      expect(dailyRes.error).toBeUndefined();
+      expect(dailyRes.reply).toContain("fallback model");
+      expect(dailyRes.metrics.model).toBe("gemini-3.1-flash-lite");
+      expect(callsDaily).toEqual([
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+      ]);
+
+      // 3. If both primary and fallback hit daily 429, return a clear error and 0 orders.
+      modelFactoryOverride = () =>
+        new MockLanguageModelV4({
+          doStream: async () => {
+            throw Object.assign(new Error("Quota exceeded per day"), {
+              statusCode: 429,
+            });
+          },
+        });
+      const bothFailRes = await chatJson(user.token, [
+        { role: "user", content: "order something" },
+      ]);
+      expect(bothFailRes.error?.code).toBe("LLM_RATE_LIMITED");
+      expect(bothFailRes.reply).toContain("No order was placed");
+      expect(bothFailRes.order).toBeNull();
+
+      // 4. If add_to_cart already succeeded before a 429, NEVER retry or call fallback.
+      const callsAfterCart: string[] = [];
+      const dishRes = await getTestPool().query<{ id: string }>(
+        `SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id
+         WHERE r.city = 'Bengaluru' AND r.is_open = true AND r.open_hours = '10:00-23:00'
+           AND d.veg_type = 'veg' AND cardinality(d.allergens) = 0
+         ORDER BY d.id ASC LIMIT 1`,
+      );
+      const safeDishId = dishRes.rows[0]!.id;
+      let step = 0;
+      modelFactoryOverride = (name) => {
+        callsAfterCart.push(name);
+        return new MockLanguageModelV4({
+          doStream: async () => {
+            step++;
+            if (step === 1) {
+              return {
+                stream: simulateReadableStream({
+                  chunks: [
+                    {
+                      type: "tool-call",
+                      toolCallId: "tc-cart-once",
+                      toolName: "add_to_cart",
+                      input: JSON.stringify({ dish_id: safeDishId, quantity: 1 }),
+                    },
+                    {
+                      type: "finish",
+                      finishReason: { unified: "tool-calls", raw: undefined },
+                      usage: ZERO_USAGE,
+                    },
+                  ],
+                }),
+              };
+            }
+            throw Object.assign(new Error("429 per day limit"), {
+              statusCode: 429,
+            });
+          },
+        });
+      };
+
+      const noRepeatRes = await chatJson(user.token, [
+        { role: "user", content: "add one dish" },
+      ]);
+      expect(noRepeatRes.error?.code).toBe("LLM_RATE_LIMITED");
+      expect(noRepeatRes.tool_trace.filter((t) => t.tool === "add_to_cart")).toHaveLength(1);
+      expect(callsAfterCart).toEqual(["gemini-3.5-flash-lite"]);
+
+      const orders = await getTestPool().query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM orders WHERE user_id = $1",
+        [user.userId],
+      );
+      expect(orders.rows[0]!.count).toBe(0);
+    } finally {
+      modelFactoryOverride = null;
+      currentFallbackModel = null;
+    }
+  }, 30_000);
 });
 
 describe("Genie search payload cap", () => {
@@ -803,5 +948,27 @@ describe("Genie search payload cap", () => {
       expect(r.restaurant.lng).toBeUndefined();
       expect(r.restaurant.description).toBeUndefined();
     }
+  });
+});
+
+describe("Genie 429 retry and daily fallback", () => {
+  it("classifies per-minute vs daily 429 errors and parses retry-after hints", () => {
+    const minute = classifyLlmError(
+      Object.assign(new Error("Rate limit exceeded. Retry in 2.5s"), {
+        statusCode: 429,
+      }),
+    );
+    expect(minute.code).toBe("LLM_RATE_LIMITED");
+    expect(minute.kind).toBe("minute_rate_limit");
+    expect(minute.retryAfterMs).toBe(2500);
+
+    const daily = classifyLlmError(
+      Object.assign(
+        new Error("Quota exceeded for metric: generate_requests_per_model_per_day"),
+        { statusCode: 429 },
+      ),
+    );
+    expect(daily.code).toBe("LLM_RATE_LIMITED");
+    expect(daily.kind).toBe("daily_rate_limit");
   });
 });

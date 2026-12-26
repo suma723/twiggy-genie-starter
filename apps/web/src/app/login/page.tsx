@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { PasswordInput } from "../../components/PasswordInput";
 import { apiFetch, type AuthUser, type Profile } from "../../lib/api";
 import { useSession } from "../../lib/session";
 
@@ -18,6 +19,12 @@ export default function LoginPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    const trimmedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError("Please enter a valid email address (for example, name@example.com).");
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await apiFetch<{
@@ -26,7 +33,7 @@ export default function LoginPage() {
         token: string;
       }>("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: trimmedEmail, password }),
       });
       setAuth(res.token, res.user, res.profile);
       router.push("/");
@@ -53,29 +60,41 @@ export default function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: "grid", gap: "0.85rem" }}>
+        <form
+          method="post"
+          onSubmit={handleSubmit}
+          style={{ display: "grid", gap: "0.85rem" }}
+          noValidate
+        >
           <div className="field">
             <label htmlFor="login-email">Email</label>
             <input
               id="login-email"
+              name="email"
               type="email"
+              autoComplete="email"
               className="input"
               required
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder="you@example.com"
             />
           </div>
 
           <div className="field">
             <label htmlFor="login-password">Password</label>
-            <input
+            <PasswordInput
               id="login-password"
-              type="password"
-              className="input"
-              required
+              name="password"
+              autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(val) => {
+                setPassword(val);
+                if (error) setError(null);
+              }}
               placeholder="Your password"
             />
           </div>

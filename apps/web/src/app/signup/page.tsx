@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { FoodTypeSelector } from "../../components/FoodTypeSelector";
+import { PasswordInput } from "../../components/PasswordInput";
 import {
   ALLERGENS,
   CITIES,
@@ -12,8 +14,9 @@ import {
   type FoodType,
   type Profile,
 } from "../../lib/api";
-import { FoodTypeSelector } from "../../components/FoodTypeSelector";
 import { useSession } from "../../lib/session";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignupPage() {
   const router = useRouter();
@@ -21,6 +24,7 @@ export default function SignupPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [city, setCity] = useState<string>("Bengaluru");
   const [address, setAddress] = useState("");
   const [foodTypes, setFoodTypes] = useState<FoodType[]>(["veg"]);
@@ -28,6 +32,8 @@ export default function SignupPage() {
   const [budget, setBudget] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   function toggleAllergen(a: string) {
     setAllergens((prev) =>
@@ -38,17 +44,38 @@ export default function SignupPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setEmailError(null);
+    setPasswordError(null);
+
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setEmailError(
+        "Please enter a valid email address (for example, name@example.com).",
+      );
+      return;
+    }
+
+    if (password.length < 8) {
+      setPasswordError("Password must be at least 8 characters.");
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setPasswordError("Passwords do not match. Please re-enter them.");
+      return;
+    }
+
+    const parsedBudget = budget.trim() === "" ? null : Number(budget.trim());
+    if (
+      parsedBudget !== null &&
+      (!Number.isInteger(parsedBudget) || parsedBudget <= 0)
+    ) {
+      setError("Default budget must be a positive whole number.");
+      return;
+    }
+
     setBusy(true);
     try {
-      const parsedBudget =
-        budget.trim() === "" ? null : Number(budget.trim());
-      if (
-        parsedBudget !== null &&
-        (!Number.isInteger(parsedBudget) || parsedBudget <= 0)
-      ) {
-        throw new Error("Default budget must be a positive whole number.");
-      }
-
       const res = await apiFetch<{
         user: AuthUser;
         profile: Profile;
@@ -56,7 +83,7 @@ export default function SignupPage() {
       }>("/api/auth/signup", {
         method: "POST",
         body: JSON.stringify({
-          email,
+          email: trimmedEmail,
           password,
           city,
           address,
@@ -69,9 +96,19 @@ export default function SignupPage() {
       setAuth(res.token, res.user, res.profile);
       router.push("/");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not create account.",
-      );
+      const typed = err as Error & { status?: number; code?: string };
+      if (typed.code === "EMAIL_EXISTS" || typed.status === 409) {
+        setEmailError(
+          "An account with this email already exists. Try logging in instead.",
+        );
+      } else if (
+        typed.message &&
+        typed.message.toLowerCase().includes("email")
+      ) {
+        setEmailError(typed.message);
+      } else {
+        setError(typed.message || "Could not create account.");
+      }
     } finally {
       setBusy(false);
     }
@@ -93,36 +130,78 @@ export default function SignupPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: "grid", gap: "0.85rem" }}>
+        <form
+          method="post"
+          onSubmit={handleSubmit}
+          style={{ display: "grid", gap: "0.85rem" }}
+          noValidate
+        >
           <div className="field">
             <label htmlFor="signup-email">Email</label>
             <input
               id="signup-email"
+              name="email"
               type="email"
+              autoComplete="email"
               className="input"
               required
+              aria-invalid={Boolean(emailError)}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (emailError) setEmailError(null);
+              }}
+              placeholder="you@example.com"
             />
+            {emailError && (
+              <span role="alert" className="field-error">
+                {emailError}
+              </span>
+            )}
           </div>
 
           <div className="field">
             <label htmlFor="signup-password">Password (min 8 characters)</label>
-            <input
+            <PasswordInput
               id="signup-password"
-              type="password"
-              className="input"
-              required
+              name="password"
+              autoComplete="new-password"
               minLength={8}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(val) => {
+                setPassword(val);
+                if (passwordError) setPasswordError(null);
+              }}
+              placeholder="At least 8 characters"
             />
+          </div>
+
+          <div className="field">
+            <label htmlFor="signup-confirm-password">Confirm password</label>
+            <PasswordInput
+              id="signup-confirm-password"
+              name="confirmPassword"
+              autoComplete="new-password"
+              minLength={8}
+              value={confirmPassword}
+              onChange={(val) => {
+                setConfirmPassword(val);
+                if (passwordError) setPasswordError(null);
+              }}
+              placeholder="Re-enter your password"
+            />
+            {passwordError && (
+              <span role="alert" className="field-error">
+                {passwordError}
+              </span>
+            )}
           </div>
 
           <div className="field">
             <label htmlFor="signup-city">City</label>
             <select
               id="signup-city"
+              name="city"
               className="select"
               value={city}
               onChange={(e) => setCity(e.target.value)}
@@ -141,7 +220,9 @@ export default function SignupPage() {
             <label htmlFor="signup-address">Delivery address</label>
             <input
               id="signup-address"
+              name="street-address"
               type="text"
+              autoComplete="street-address"
               className="input"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -169,6 +250,7 @@ export default function SignupPage() {
             <label htmlFor="signup-budget">Default budget (₹, optional)</label>
             <input
               id="signup-budget"
+              name="defaultBudget"
               type="number"
               min={1}
               className="input"

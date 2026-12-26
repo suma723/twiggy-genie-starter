@@ -39,6 +39,7 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_CHAT_TIMEOUT_MS = 30_000;
 export const MAX_SEARCH_RESTAURANTS_FOR_MODEL = 5;
 export const MAX_DISHES_PER_RESTAURANT_FOR_MODEL = 5;
+export const MAX_MODEL_MESSAGES_CONTEXT = 12;
 const ALLOWED_MODEL_TOOLS = new Set([
   "search_restaurants",
   "get_menu",
@@ -54,11 +55,23 @@ export function resolveGeminiModelName(override?: string): string {
   return name && name.length > 0 ? name : DEFAULT_GEMINI_MODEL;
 }
 
+export function resolveFallbackGeminiModelName(
+  override?: string | null,
+): string | null {
+  if (override !== undefined) {
+    const trimmed = override?.trim() ?? "";
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  const envVal = process.env.GEMINI_FALLBACK_MODEL?.trim();
+  return envVal && envVal.length > 0 ? envVal : null;
+}
+
 export interface GenieAgentOptions {
   pool: pg.Pool;
   commerce: CommerceService;
   mcpUrl: string;
   modelName?: string;
+  fallbackModelName?: string | null;
   now?: () => Date;
   chatTimeoutMs?: number;
   /**
@@ -187,7 +200,46 @@ function extractMcpJson(result: unknown): {
   return { isError, data: null };
 }
 
-function classifyLlmError(err: unknown): { code: string; message: string } {
+export interface ClassifiedLlmError {
+  code: string;
+  message: string;
+  kind: "timeout" | "daily_rate_limit" | "minute_rate_limit" | "other";
+  retryAfterMs: number | null;
+}
+
+function extractRetryAfterMs(err: unknown, rawMessage: string): number | null {
+  if (typeof err === "object" && err !== null && "responseHeaders" in err) {
+    const headers = (err as { responseHeaders?: Record<string, string> })
+      .responseHeaders;
+    if (headers && typeof headers === "object") {
+      const key = Object.keys(headers).find(
+        (k) => k.toLowerCase() === "retry-after",
+      );
+      if (key) {
+        const val = headers[key]?.trim();
+        const seconds = Number(val);
+        if (Number.isFinite(seconds) && seconds > 0) {
+          return Math.round(seconds * 1000);
+        }
+      }
+    }
+  }
+
+  const retryInMatch = /retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds)?/i.exec(
+    rawMessage,
+  );
+  if (retryInMatch) {
+    const amount = Number(retryInMatch[1]);
+    const unit = (retryInMatch[2] ?? "s").toLowerCase();
+    if (Number.isFinite(amount) && amount > 0) {
+      return Math.round(unit === "ms" ? amount : amount * 1000);
+    }
+  }
+
+  return null;
+}
+
+export function classifyLlmError(err: unknown): ClassifiedLlmError {
   const rawMessage = err instanceof Error ? err.message : String(err);
   const status =
     typeof err === "object" && err !== null && "statusCode" in err
@@ -205,10 +257,20 @@ function classifyLlmError(err: unknown): { code: string; message: string } {
   if (isTimeout) {
     return {
       code: "LLM_TIMEOUT",
+      kind: "timeout",
+      retryAfterMs: null,
       message:
         "Genie took too long to respond (30s timeout). Please try again. No order was placed.",
     };
   }
+
+  const isDailyQuota =
+    lower.includes("per day") ||
+    lower.includes("per_day") ||
+    lower.includes("perday") ||
+    lower.includes("daily") ||
+    lower.includes("rpd") ||
+    lower.includes("requests_per_model_per_day");
 
   const isRateLimited =
     status === 429 ||
@@ -220,9 +282,21 @@ function classifyLlmError(err: unknown): { code: string; message: string } {
     lower.includes("overloaded") ||
     lower.includes("too many requests");
 
+  if (isRateLimited && isDailyQuota) {
+    return {
+      code: "LLM_RATE_LIMITED",
+      kind: "daily_rate_limit",
+      retryAfterMs: null,
+      message:
+        "Genie has reached today's Gemini quota limit (and fallback model is unavailable or also limited). Please try again later. No order was placed.",
+    };
+  }
+
   if (isRateLimited) {
     return {
       code: "LLM_RATE_LIMITED",
+      kind: "minute_rate_limit",
+      retryAfterMs: extractRetryAfterMs(err, rawMessage),
       message:
         "Genie is busy right now (Gemini is rate-limited or under high demand). Please try again in a moment. No order was placed.",
     };
@@ -230,9 +304,29 @@ function classifyLlmError(err: unknown): { code: string; message: string } {
 
   return {
     code: "LLM_UNAVAILABLE",
+    kind: "other",
+    retryAfterMs: null,
     message:
       "Genie couldn't reach the AI model right now. Please try again. No order was placed.",
   };
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error("Aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error("Aborted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function isPendingMatchingLiveCart(
@@ -633,6 +727,11 @@ export async function runGenieTurn(params: {
   let inputTokens = 0;
   let outputTokens = 0;
   let totalTokens = 0;
+  let activeModel = modelName;
+  let cartMutatedInTurn = false;
+  const fallbackModel = resolveFallbackGeminiModelName(
+    options.fallbackModelName,
+  );
 
   try {
     mcpClient = await openMcpClient(options.mcpUrl, bearerToken);
@@ -697,6 +796,7 @@ export async function runGenieTurn(params: {
 
               // Any successful cart edit invalidates any prior pending preview.
               if (toolName === "add_to_cart") {
+                cartMutatedInTurn = true;
                 await clearPendingConfirmation(options.pool, userId);
                 latestPending = null;
                 emit({ type: "preview", pending_confirmation: null });
@@ -704,6 +804,7 @@ export async function runGenieTurn(params: {
 
               // Persist preview_order state in Postgres for a FUTURE turn's "yes".
               if (toolName === "preview_order" && parsed.data) {
+                cartMutatedInTurn = true;
                 const preview = parsed.data as unknown as OrderPreviewOutput;
                 const cartHash = computeCartHash(
                   preview.restaurant.id,
@@ -763,56 +864,114 @@ export async function runGenieTurn(params: {
 
     options.onModelToolsPrepared?.(Object.keys(modelTools).sort());
 
-    const model: LanguageModel = options.modelFactory
-      ? options.modelFactory(modelName)
-      : google(modelName);
-
     const timeoutMs = options.chatTimeoutMs ?? DEFAULT_CHAT_TIMEOUT_MS;
+    const deadlineAt = Date.now() + timeoutMs;
     const timeoutController = new AbortController();
     const timeoutHandle = setTimeout(() => {
       timeoutController.abort(new Error("Genie request timed out after 30s."));
     }, timeoutMs);
 
-    let capturedStreamError: unknown = null;
+    const modelMessages = messages.slice(-MAX_MODEL_MESSAGES_CONTEXT).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
+    let retriedMinute429 = false;
+    let usedFallback = false;
+
     try {
-      const streamResult = streamText({
-        model,
-        system: buildGenieSystemPrompt(profile, recentOrders, usual),
-        messages: messages.map((m) => ({
-          role: m.role,
-          content: m.content,
-        })),
-        tools: modelTools,
-        stopWhen: isStepCount(6),
-        abortSignal: timeoutController.signal,
-        onError: ({ error }) => {
-          capturedStreamError = error;
-        },
-      });
+      while (true) {
+        const model: LanguageModel = options.modelFactory
+          ? options.modelFactory(activeModel)
+          : google(activeModel);
 
-      for await (const delta of streamResult.textStream) {
-        if (timeoutController.signal.aborted) {
-          throw new Error("Genie request timed out after 30s.");
+        let capturedStreamError: unknown = null;
+        try {
+          const streamResult = streamText({
+            model,
+            system: buildGenieSystemPrompt(profile, recentOrders, usual),
+            messages: modelMessages,
+            tools: modelTools,
+            stopWhen: isStepCount(5),
+            abortSignal: timeoutController.signal,
+            onError: ({ error }) => {
+              capturedStreamError = error;
+            },
+          });
+
+          for await (const delta of streamResult.textStream) {
+            if (timeoutController.signal.aborted) {
+              throw new Error("Genie request timed out after 30s.");
+            }
+            rawReply += delta;
+            const safeDelta = sanitizeUserFacingText(delta, knownOrderIds);
+            if (safeDelta.length > 0) {
+              emit({ type: "text", delta: safeDelta });
+            }
+          }
+
+          if (timeoutController.signal.aborted) {
+            throw new Error("Genie request timed out after 30s.");
+          }
+
+          if (capturedStreamError !== null) {
+            throw capturedStreamError;
+          }
+
+          const usage = await streamResult.totalUsage;
+          inputTokens = usage.inputTokens ?? 0;
+          outputTokens = usage.outputTokens ?? 0;
+          totalTokens = usage.totalTokens ?? inputTokens + outputTokens;
+          break;
+        } catch (attemptErr) {
+          const classified = classifyLlmError(attemptErr);
+          const remainingMs = deadlineAt - Date.now();
+          // SAFETY: Never retry or switch models after any cart/order tool mutation or streamed text.
+          const canSafelyRetry =
+            !cartMutatedInTurn &&
+            rawReply.trim().length === 0 &&
+            !timeoutController.signal.aborted;
+
+          if (
+            canSafelyRetry &&
+            classified.kind === "daily_rate_limit" &&
+            !usedFallback &&
+            fallbackModel &&
+            fallbackModel !== activeModel &&
+            remainingMs > 1500
+          ) {
+            usedFallback = true;
+            activeModel = fallbackModel;
+            continue;
+          }
+
+          if (canSafelyRetry && classified.kind === "minute_rate_limit") {
+            if (!retriedMinute429) {
+              const waitMs = Math.min(
+                Math.max(100, classified.retryAfterMs ?? 2000),
+                12_000,
+              );
+              if (waitMs + 1500 < remainingMs) {
+                retriedMinute429 = true;
+                await sleepAbortable(waitMs, timeoutController.signal);
+                continue;
+              }
+            }
+            if (
+              !usedFallback &&
+              fallbackModel &&
+              fallbackModel !== activeModel &&
+              remainingMs > 1500
+            ) {
+              usedFallback = true;
+              activeModel = fallbackModel;
+              continue;
+            }
+          }
+
+          throw attemptErr;
         }
-        rawReply += delta;
-        const safeDelta = sanitizeUserFacingText(delta, knownOrderIds);
-        if (safeDelta.length > 0) {
-          emit({ type: "text", delta: safeDelta });
-        }
       }
-
-      if (timeoutController.signal.aborted) {
-        throw new Error("Genie request timed out after 30s.");
-      }
-
-      if (capturedStreamError !== null) {
-        throw capturedStreamError;
-      }
-
-      const usage = await streamResult.totalUsage;
-      inputTokens = usage.inputTokens ?? 0;
-      outputTokens = usage.outputTokens ?? 0;
-      totalTokens = usage.totalTokens ?? inputTokens + outputTokens;
     } finally {
       clearTimeout(timeoutHandle);
     }
@@ -820,7 +979,7 @@ export async function runGenieTurn(params: {
     const reply = sanitizeUserFacingText(rawReply, knownOrderIds);
 
     const metrics: ChatTurnMetrics = {
-      model: modelName,
+      model: activeModel,
       latency_ms: Date.now() - startedAt,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
@@ -842,12 +1001,13 @@ export async function runGenieTurn(params: {
     const classified = classifyLlmError(err);
     const cleaned = sanitizeUserFacingText(rawReply, knownOrderIds);
     const safeReply = cleaned.trim().length > 0 ? cleaned : classified.message;
-    emit({ type: "error", code: classified.code, message: classified.message });
+    const publicError = { code: classified.code, message: classified.message };
+    emit({ type: "error", ...publicError });
     if (cleaned.trim().length === 0) {
       emit({ type: "text", delta: classified.message });
     }
     const metrics: ChatTurnMetrics = {
-      model: modelName,
+      model: activeModel,
       latency_ms: Date.now() - startedAt,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
@@ -861,7 +1021,7 @@ export async function runGenieTurn(params: {
       pending_confirmation: toPublicPending(latestPending),
       order: null,
       metrics,
-      error: classified,
+      error: publicError,
     };
     emit({ type: "done", result });
     return result;
