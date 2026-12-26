@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -16,6 +17,11 @@ import {
 } from "../../lib/api";
 import { useSession } from "../../lib/session";
 
+const LocationPicker = dynamic(
+  () => import("../../components/LocationPicker").then((m) => m.LocationPicker),
+  { ssr: false },
+);
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignupPage() {
@@ -27,6 +33,8 @@ export default function SignupPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [city, setCity] = useState<string>("Bengaluru");
   const [address, setAddress] = useState("");
+  const [pinLat, setPinLat] = useState<number | null>(null);
+  const [pinLng, setPinLng] = useState<number | null>(null);
   const [foodTypes, setFoodTypes] = useState<FoodType[]>(["veg"]);
   const [allergens, setAllergens] = useState<string[]>([]);
   const [budget, setBudget] = useState("");
@@ -87,6 +95,9 @@ export default function SignupPage() {
           password,
           city,
           address,
+          ...(pinLat !== null && pinLng !== null
+            ? { lat: pinLat, lng: pinLng }
+            : {}),
           diet: dietFromFoodTypes(foodTypes),
           food_types: foodTypes,
           allergens,
@@ -204,7 +215,11 @@ export default function SignupPage() {
               name="city"
               className="select"
               value={city}
-              onChange={(e) => setCity(e.target.value)}
+              onChange={(e) => {
+                setCity(e.target.value);
+                setPinLat(null);
+                setPinLng(null);
+              }}
             >
               {CITIES.map((c) => (
                 <option key={c} value={c}>
@@ -229,6 +244,16 @@ export default function SignupPage() {
               placeholder="Flat, street, landmark"
             />
           </div>
+
+          <LocationPicker
+            city={city}
+            lat={pinLat}
+            lng={pinLng}
+            onChange={({ lat, lng }) => {
+              setPinLat(lat);
+              setPinLng(lng);
+            }}
+          />
 
           <div className="field">
             <label>Allergens</label>

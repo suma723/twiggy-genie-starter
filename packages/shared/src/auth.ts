@@ -10,6 +10,79 @@ import {
   type FoodType,
 } from "./dataset.js";
 
+export const CITY_BOUNDS: Record<
+  City,
+  {
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+    centerLat: number;
+    centerLng: number;
+  }
+> = {
+  Bengaluru: {
+    minLat: 12.75,
+    maxLat: 13.2,
+    minLng: 77.35,
+    maxLng: 77.85,
+    centerLat: 12.968,
+    centerLng: 77.587,
+  },
+  Mumbai: {
+    minLat: 18.85,
+    maxLat: 19.35,
+    minLng: 72.7,
+    maxLng: 73.1,
+    centerLat: 19.059,
+    centerLng: 72.878,
+  },
+  Delhi: {
+    minLat: 28.4,
+    maxLat: 28.9,
+    minLng: 76.85,
+    maxLng: 77.45,
+    centerLat: 28.622,
+    centerLng: 77.215,
+  },
+  Hyderabad: {
+    minLat: 17.15,
+    maxLat: 17.65,
+    minLng: 78.2,
+    maxLng: 78.75,
+    centerLat: 17.389,
+    centerLng: 78.48,
+  },
+  Chennai: {
+    minLat: 12.8,
+    maxLat: 13.3,
+    minLng: 80.05,
+    maxLng: 80.45,
+    centerLat: 13.069,
+    centerLng: 80.275,
+  },
+  Pune: {
+    minLat: 18.3,
+    maxLat: 18.75,
+    minLng: 73.65,
+    maxLng: 74.1,
+    centerLat: 18.512,
+    centerLng: 73.874,
+  },
+};
+
+export function isPointWithinCity(city: City, lat: number, lng: number): boolean {
+  const b = CITY_BOUNDS[city];
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= b.minLat &&
+    lat <= b.maxLat &&
+    lng >= b.minLng &&
+    lng <= b.maxLng
+  );
+}
+
 const CITY_LOOKUP: Record<string, City> = {
   bengaluru: "Bengaluru",
   bangalore: "Bengaluru",

@@ -10,6 +10,7 @@ import {
 import {
   CreateTokenRequestSchema,
   dietFromFoodTypes,
+  isPointWithinCity,
   LoginRequestSchema,
   SignupRequestSchema,
 } from "@twiggy/shared";
@@ -61,6 +62,20 @@ export function createAuthRoutes(options: AuthRoutesOptions): Hono<AppEnv> {
 
       const parsed = SignupRequestSchema.safeParse(parsedBody.data);
       if (!parsed.success) return formatZodError(c, parsed.error);
+
+      if (
+        parsed.data.lat !== undefined &&
+        parsed.data.lng !== undefined &&
+        !isPointWithinCity(parsed.data.city, parsed.data.lat, parsed.data.lng)
+      ) {
+        return c.json(
+          {
+            error: "LOCATION_OUTSIDE_CITY",
+            message: `Selected delivery pin is outside ${parsed.data.city}. Please pick a location inside ${parsed.data.city}.`,
+          },
+          400,
+        );
+      }
 
       const passwordHash = await hashPassword(parsed.data.password);
       const token = generateToken();

@@ -1,5 +1,9 @@
 import { getProfile, updateProfile } from "@twiggy/db";
-import { dietFromFoodTypes, UpdateProfileRequestSchema } from "@twiggy/shared";
+import {
+  dietFromFoodTypes,
+  isPointWithinCity,
+  UpdateProfileRequestSchema,
+} from "@twiggy/shared";
 import { Hono, type Context } from "hono";
 import type pg from "pg";
 import { requireAuth } from "../auth/middleware.js";
@@ -29,6 +33,26 @@ export function createProfileRoutes(getDb: () => pg.Pool): Hono<AppEnv> {
 
     const parsed = UpdateProfileRequestSchema.safeParse(parsedBody.data);
     if (!parsed.success) return formatZodError(c, parsed.error);
+
+    if (parsed.data.lat !== undefined && parsed.data.lng !== undefined) {
+      const targetCity =
+        parsed.data.city ?? (await getProfile(getDb(), c.get("userId")))?.city;
+      if (!targetCity) {
+        return c.json(
+          { error: "NOT_FOUND", message: "Profile not found." },
+          404,
+        );
+      }
+      if (!isPointWithinCity(targetCity, parsed.data.lat, parsed.data.lng)) {
+        return c.json(
+          {
+            error: "LOCATION_OUTSIDE_CITY",
+            message: `Selected delivery pin is outside ${targetCity}. Please pick a location inside ${targetCity}.`,
+          },
+          400,
+        );
+      }
+    }
 
     const hasFoodTypes =
       parsed.data.food_types !== undefined && parsed.data.food_types !== null;

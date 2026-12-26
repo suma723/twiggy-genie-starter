@@ -1,19 +1,27 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   ALLERGENS,
   CITIES,
+  CITY_BOUNDS,
   apiFetch,
   dietFromFoodTypes,
   foodTypesFromDiet,
   type ApiTokenMeta,
+  type CityName,
   type FoodType,
   type Profile,
 } from "../../lib/api";
 import { FoodTypeSelector } from "../../components/FoodTypeSelector";
 import { useSession } from "../../lib/session";
+
+const LocationPicker = dynamic(
+  () => import("../../components/LocationPicker").then((m) => m.LocationPicker),
+  { ssr: false },
+);
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -21,6 +29,8 @@ export default function ProfilePage() {
 
   const [city, setCity] = useState("Bengaluru");
   const [address, setAddress] = useState("");
+  const [pinLat, setPinLat] = useState<number | null>(null);
+  const [pinLng, setPinLng] = useState<number | null>(null);
   const [foodTypes, setFoodTypes] = useState<FoodType[]>(["veg"]);
   const [allergens, setAllergens] = useState<string[]>([]);
   const [dislikesText, setDislikesText] = useState("");
@@ -43,6 +53,8 @@ export default function ProfilePage() {
     if (!profile) return;
     setCity(profile.city);
     setAddress(profile.address);
+    setPinLat(profile.lat);
+    setPinLng(profile.lng);
     setFoodTypes(
       profile.food_types && profile.food_types.length > 0
         ? profile.food_types
@@ -106,6 +118,9 @@ export default function ProfilePage() {
         body: JSON.stringify({
           city,
           address,
+          ...(pinLat !== null && pinLng !== null
+            ? { lat: pinLat, lng: pinLng }
+            : {}),
           diet: dietFromFoodTypes(foodTypes),
           food_types: foodTypes,
           allergens,
@@ -192,7 +207,15 @@ export default function ProfilePage() {
             id="profile-city"
             className="select"
             value={city}
-            onChange={(e) => setCity(e.target.value)}
+            onChange={(e) => {
+              const nextCity = e.target.value;
+              setCity(nextCity);
+              const b = CITY_BOUNDS[nextCity as CityName];
+              if (b) {
+                setPinLat(b.centerLat);
+                setPinLng(b.centerLng);
+              }
+            }}
           >
             {CITIES.map((c) => (
               <option key={c} value={c}>
@@ -214,6 +237,16 @@ export default function ProfilePage() {
             onChange={(e) => setAddress(e.target.value)}
           />
         </div>
+
+        <LocationPicker
+          city={city}
+          lat={pinLat}
+          lng={pinLng}
+          onChange={({ lat, lng }) => {
+            setPinLat(lat);
+            setPinLng(lng);
+          }}
+        />
 
         <div className="field">
           <label>Allergens</label>
