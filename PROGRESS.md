@@ -1,6 +1,6 @@
 # Progress
 
-Current module: 10
+Current module: 11
 
 | # | Module | Status |
 |---|---|---|
@@ -13,7 +13,7 @@ Current module: 10
 | 7 | Web UI | DONE |
 | 8 | Evals | DONE |
 | 9 | Memory and tracking | DONE |
-| 10 | Bonus | REVIEW |
+| 10 | Bonus | DONE |
 | 11 | Ship | TODO |
 
 Status values: TODO, IN PROGRESS, REVIEW, DONE
@@ -29,16 +29,21 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
   - **Step 2b (`f00e9af`):** `"Use my location"` + Leaflet/OpenStreetMap draggable pin (with attribution), server-side `CITY_BOUNDS` validation (`LOCATION_OUTSIDE_CITY`), saved lat/lng used for ETA.
   - **Step 2c (`ead9741`):** Safe `Reorder` (re-checks guardrails, creates preview only, still requires `"yes"`), 5-step order progress bar, veg/egg/non-veg dots.
   - **Step 2d (`b914aac`):** Original bowl-and-steam `BrandLogo` SVG and animated `ChefCatCelebration` after an order is placed.
-  - **Step 3:** Public English-only 3D landing page at `/` for logged-out visitors (`HomeEntry.tsx`, `LandingPage.tsx`, `TiffinCanvas.tsx`, `TiffinFallbackSvg.tsx`):
-    - Logged-out visitors immediately see headline `"Say it. Genie brings it."`, Sign up & Log in CTAs, and demo/no-payment disclaimer (never a blank loading screen). Logged-in users still see the full-screen `100dvh` Genie chat.
-    - Steel tiffin carrier built from `three.js` primitives (`biryani`, `dosa` with chutney katoris, `rasmalai` in saffron milk, and rising steam), tiers opening on scroll across the 4 feature chapters.
-    - `three` is dynamically imported (`ssr: false`) only inside `LandingPage.tsx`, with `TiffinFallbackSvg` for immediate render and WebGL failure fallback, plus `prefers-reduced-motion` support and full GPU resource disposal.
-    - Site-wide palette updated to `#0F4D2E`, `#F2B705`, `#C62828`, `#C9CED3`, `#FFFDF7` (light + dark mode) and fonts switched to `Baloo 2` headings and `Mukta` body.
+  - **Step 3:** Public landing page at `/` for logged-out visitors (`HomeEntry.tsx`, `LandingPage.tsx`, `globals.css`):
+    - Landing page concept updated to a glowing Genie portal with a curved city-to-table route, Genie marker, floating food illustrations, sparkles, and portal light animation. No dish prices are shown.
+    - Landing page content explains the real flow: tell Genie a craving, get a diet/allergy-aware match, review and confirm, then follow order updates. It keeps demo/no-payment disclosure and signup/login actions.
+    - The logged-in home route remains the full-screen Genie chat; only the public landing page is changed. Other app pages are untouched.
+    - Motion respects `prefers-reduced-motion`; layout adapts for mobile. Existing `TiffinCanvas.tsx` and `TiffinFallbackSvg.tsx` remain unused source files.
 
 ### What is left
-- User review of Module 10 (`REVIEW`) and Steps 1–3.
-- Module 11 (`TODO`): README.md and ARCHITECTURE.md (do not write yet).
+- Module 11 (`TODO`): README.md and ARCHITECTURE.md.
 - Render env vars for Gemini fallback: `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_FALLBACK_MODEL=gemini-3.1-flash-lite`, `GOOGLE_GENERATIVE_AI_API_KEY` (secret), `WEB_ALLOWED_ORIGINS`.
+
+### Latest landing-page check
+- `pnpm.cmd typecheck`: passed after build completed (a parallel typecheck/build attempt raced on generated `.next/types`; sequential rerun passed).
+- `pnpm.cmd --filter @twiggy/web build` (run from `apps/web` as `pnpm.cmd build`): passed; Next.js compiled and statically generated all 8 pages.
+- `pnpm.cmd test`: 6 passed, 1 failed. `packages/db/src/seed.test.ts` could not resolve the configured Neon test host (`getaddrinfo ENOTFOUND ep-red-bird-biuddgx9-pooler.c-5.ap-southeast-1.aws.neon.tech`); dataset, db env, and web voice tests passed.
+- Module 10 and the Genie portal landing page iteration were approved by the user. The in-app browser could not reach the local preview server. Run `pnpm.cmd dev:web` and open the printed local URL (port 3000 was occupied during the check, so Next selected 3004).
 
 ### How to run
 - `pnpm.cmd typecheck`

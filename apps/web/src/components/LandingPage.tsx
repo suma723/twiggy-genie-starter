@@ -1,228 +1,106 @@
-"use client";
-
-import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { TiffinFallbackSvg } from "./TiffinFallbackSvg";
 
-const TiffinCanvas = dynamic(
-  () => import("./TiffinCanvas").then((mod) => mod.TiffinCanvas),
+const STEPS = [
   {
-    ssr: false,
-    loading: () => <TiffinFallbackSvg progress={0} />,
+    number: "01",
+    title: "Tell Genie what sounds good",
+    body: "Ask naturally by typing or voice. Share a cuisine, craving, or the kind of meal you want.",
+    icon: "✦",
   },
-);
+  {
+    number: "02",
+    title: "Get a thoughtful match",
+    body: "Genie checks your diet, allergies, budget, and what is available in your city.",
+    icon: "⌕",
+  },
+  {
+    number: "03",
+    title: "Review, then confirm",
+    body: "See your cart and order preview first. Nothing is placed until you clearly say yes.",
+    icon: "✓",
+  },
+];
 
-const STAGES = [
-  {
-    tier: "Tier 1 · Biryani",
-    eyebrow: "Order by chat or voice",
-    title: "Speak naturally in English, Hinglish, or Tenglish.",
-    body: "Tell Genie what you are craving — typed or by mic. It understands everyday phrases, searches open restaurants in your city, and asks one quick clarifying question whenever a request is vague.",
-    samples: [
-      "Something spicy under ₹300",
-      "Koi acchi biryani dikhao, no peanuts",
-      "Quick dinner recommend cheyyi",
-    ],
-    accent: "green",
-  },
-  {
-    tier: "Tier 2 · Dosa",
-    eyebrow: "Allergy & diet safety",
-    title: "Safety enforced in code, not just prompts.",
-    body: "Set Veg, Egg, Non-veg, or Jain-only rules alongside allergens, dislikes, and a meal budget. Every search, menu, cart add, preview, and order placement re-checks those rules server-side and fails closed.",
-    samples: [
-      "No peanuts, sesame, or shellfish slip-ups",
-      "Jain-only hides Veg, Egg, and Non-veg",
-      "Dish dislikes stay filtered out automatically",
-    ],
-    accent: "red",
-  },
-  {
-    tier: "Tier 3 · Rasmalai",
-    eyebrow: "Explicit confirmation",
-    title: 'Nothing is ordered without your "yes".',
-    body: "Genie cannot place orders on its own. You always inspect a live order preview first, then confirm with a clear yes — typed, spoken, or by button. Orders above ₹2,000 require a second confirmation.",
-    samples: [
-      "Live cart panel updates beside the chat",
-      "Over-budget totals are clearly flagged",
-      "Short #XXXXXXXX order numbers only",
-    ],
-    accent: "gold",
-  },
-  {
-    tier: "Full Stack · Delivered",
-    eyebrow: "Live tracking & your usual",
-    title: "Real-time updates and one-tap safe reorders.",
-    body: "Watch each order move across a 5-step progress bar streamed live into chat. Reorder past favourites with fresh price and safety checks, or grab a weather-aware dish pick when you open chat.",
-    samples: [
-      "5-step live order tracking via SSE",
-      "Pin your delivery spot on the map for ETA",
-      "“Your usual” waits with a fresh preview",
-    ],
-    accent: "green",
-  },
-] as const;
-
-function getActiveStageIndex(progress: number): number {
-  if (progress < 0.28) return 0;
-  if (progress < 0.54) return 1;
-  if (progress < 0.8) return 2;
-  return 3;
+function GeniePortalArt() {
+  return (
+    <div className="portal-art" aria-label="A glowing route carries a meal from your city through Genie to your table">
+      <div className="portal-art-glow" />
+      <div className="portal-city-label"><span className="portal-pin">⌖</span><span>Your city</span></div>
+      <svg className="portal-route" viewBox="0 0 680 490" fill="none" aria-hidden="true">
+        <path className="portal-route-halo" d="M83 390 C155 367 171 275 254 300 C328 322 339 205 416 220 C484 233 489 142 584 108" />
+        <path className="portal-route-line" d="M83 390 C155 367 171 275 254 300 C328 322 339 205 416 220 C484 233 489 142 584 108" />
+      </svg>
+      <div className="portal-genie-marker"><span className="portal-genie-spark">✦</span><span>Genie</span></div>
+      <div className="portal-ring portal-ring-back" />
+      <div className="portal-ring portal-ring-front" />
+      <div className="portal-core"><span>✧</span><small>YOUR MENU</small></div>
+      <div className="portal-food portal-food-one" aria-hidden="true">🍜</div>
+      <div className="portal-food portal-food-two" aria-hidden="true">🥗</div>
+      <div className="portal-food portal-food-three" aria-hidden="true">🍛</div>
+      <div className="portal-food portal-food-four" aria-hidden="true">🥟</div>
+      <span className="portal-sparkle sparkle-one" aria-hidden="true">✦</span>
+      <span className="portal-sparkle sparkle-two" aria-hidden="true">✧</span>
+      <span className="portal-sparkle sparkle-three" aria-hidden="true">✦</span>
+      <span className="portal-sparkle sparkle-four" aria-hidden="true">✧</span>
+      <div className="portal-table-label"><span>At your table</span><span className="portal-table-icon">◒</span></div>
+    </div>
+  );
 }
 
 export function LandingPage() {
-  const storyRef = useRef<HTMLElement | null>(null);
-  const [progress, setProgress] = useState(0);
-
-  useEffect(() => {
-    let ticking = false;
-
-    const updateProgress = () => {
-      ticking = false;
-      const el = storyRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const scrollable = Math.max(rect.height - window.innerHeight * 0.9, 1);
-      const raw = -rect.top / scrollable;
-      setProgress(Math.max(0, Math.min(1, raw)));
-    };
-
-    const onScroll = () => {
-      if (!ticking) {
-        ticking = true;
-        window.requestAnimationFrame(updateProgress);
-      }
-    };
-
-    updateProgress();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, []);
-
-  const activeIndex = getActiveStageIndex(progress);
-  const activeTierLabel =
-    progress < 0.14 ? "Sealed steel tiffin" : STAGES[activeIndex]?.tier;
-
   return (
-    <div className="landing-page">
-      {/* Unified above-the-fold Hero + Scroll-linked 3D Tiffin Story */}
-      <section ref={storyRef} className="landing-story" aria-label="Twiggy Genie showcase">
-        <div className="landing-story-grid">
-          <div className="landing-copy-column">
-            {/* Hero — visible immediately, never behind a loading screen */}
-            <div className="landing-hero-copy">
-              <span className="landing-pill">
-                Demo app · No real payment is processed
-              </span>
-              <h1 className="landing-headline font-heading">
-                Say it. Genie brings it.
-              </h1>
-              <p className="landing-subhead">
-                Your steel-tiffin food assistant for chat and voice ordering in
-                English, Hinglish, and Tenglish — with strict allergy and diet
-                guardrails and nothing ordered without your yes.
-              </p>
-              <div className="landing-cta-row">
-                <Link href="/signup" className="btn btn-primary landing-cta">
-                  Sign up
-                </Link>
-                <Link href="/login" className="btn btn-outline landing-cta">
-                  Log in
-                </Link>
-              </div>
-              <p className="landing-scroll-hint muted">
-                Scroll to open the tiffin tiers ↓
-              </p>
-            </div>
-
-            {/* 4 scroll-linked feature chapters */}
-            <div className="landing-chapters">
-              {STAGES.map((stage, idx) => {
-                const isActive = progress >= 0.1 && idx === activeIndex;
-                return (
-                  <article
-                    key={stage.tier}
-                    className={`landing-chapter ${isActive ? "is-active" : ""} accent-${stage.accent}`}
-                  >
-                    <span className="landing-chapter-eyebrow">
-                      {stage.tier} · {stage.eyebrow}
-                    </span>
-                    <h2 className="landing-chapter-title font-heading">
-                      {stage.title}
-                    </h2>
-                    <p className="landing-chapter-body">{stage.body}</p>
-                    <ul className="landing-sample-list">
-                      {stage.samples.map((sample) => (
-                        <li key={sample}>{sample}</li>
-                      ))}
-                    </ul>
-                  </article>
-                );
-              })}
-            </div>
+    <main className="landing-page">
+      <section className="portal-hero" aria-labelledby="landing-title">
+        <div className="portal-hero-copy">
+          <span className="landing-pill"><span className="landing-pill-spark">✦</span> A little magic for mealtime</span>
+          <h1 id="landing-title" className="landing-headline font-heading">
+            Your next craving<br />is <span>one wish away.</span>
+          </h1>
+          <p className="landing-subhead">
+            Tell Genie what you feel like eating. It finds a meal that fits your taste, diet, and allergies — then lets you review everything before ordering.
+          </p>
+          <div className="landing-cta-row">
+            <Link href="/signup" className="btn btn-primary landing-cta">Try Genie <span aria-hidden="true">↗</span></Link>
+            <Link href="/login" className="btn btn-outline landing-cta">Log in</Link>
           </div>
+          <p className="landing-demo-note"><span aria-hidden="true">✦</span> Demo experience · Sample restaurants · No real payment</p>
+        </div>
+        <GeniePortalArt />
+        <a className="landing-scroll-cue" href="#how-it-works"><span /> A little more about Genie</a>
+      </section>
 
-          {/* Sticky 3D Steel Tiffin Stage */}
-          <div className="landing-stage-column">
-            <div className="landing-stage-sticky">
-              <div className="landing-stage-card">
-                <div className="landing-stage-meta">
-                  <span className="landing-tier-badge">{activeTierLabel}</span>
-                  <span className="landing-progress-text">
-                    {Math.round(progress * 100)}% open
-                  </span>
-                </div>
-                <div className="landing-canvas-frame">
-                  <TiffinCanvas progress={progress} />
-                </div>
-                <div className="landing-tier-pills" aria-hidden="true">
-                  <span className={`tier-dot-pill ${progress >= 0.14 ? "lit green" : ""}`}>
-                    Biryani
-                  </span>
-                  <span className={`tier-dot-pill ${progress >= 0.42 ? "lit red" : ""}`}>
-                    Dosa
-                  </span>
-                  <span className={`tier-dot-pill ${progress >= 0.68 ? "lit gold" : ""}`}>
-                    Rasmalai
-                  </span>
-                </div>
-                <div className="landing-progress-bar" aria-hidden="true">
-                  <div
-                    className="landing-progress-fill"
-                    style={{ width: `${Math.max(6, progress * 100)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
+      <section className="landing-how" id="how-it-works" aria-labelledby="how-title">
+        <div className="landing-section-heading">
+          <span className="landing-section-kicker">GOOD FOOD, MADE SIMPLE</span>
+          <h2 id="how-title" className="font-heading">From craving to confirmation.</h2>
+          <p>Genie helps you find a meal and keeps you in control of the order.</p>
+        </div>
+        <div className="landing-steps">
+          {STEPS.map((step) => (
+            <article className="landing-step" key={step.number}>
+              <div className="landing-step-top"><span className="landing-step-icon" aria-hidden="true">{step.icon}</span><span className="landing-step-number">{step.number}</span></div>
+              <h3 className="font-heading">{step.title}</h3>
+              <p>{step.body}</p>
+            </article>
+          ))}
         </div>
       </section>
 
-      {/* Closing CTA + explicit demo disclaimer */}
+      <section className="landing-trust" aria-label="Genie ordering details">
+        <div><span className="landing-trust-icon">✳</span><p><strong>Your food choices matter</strong><br />Set your diet and allergy preferences.</p></div>
+        <div><span className="landing-trust-icon">◎</span><p><strong>You stay in control</strong><br />Review the cart before confirming.</p></div>
+        <div><span className="landing-trust-icon">⌁</span><p><strong>Follow your order</strong><br />See updates as it moves along.</p></div>
+      </section>
+
       <footer className="landing-footer">
         <div className="landing-footer-inner">
-          <h2 className="font-heading landing-footer-title">
-            Ready to open your first tiffin?
-          </h2>
-          <p className="landing-footer-note">
-            Twiggy Genie is a demo application with sample restaurants and
-            dishes. No real payment is processed and no real food is dispatched.
-          </p>
-          <div className="landing-cta-row">
-            <Link href="/signup" className="btn btn-gold landing-cta">
-              Sign up free
-            </Link>
-            <Link href="/login" className="btn btn-footer-outline landing-cta">
-              Log in
-            </Link>
-          </div>
+          <span className="landing-section-kicker">READY WHEN YOU ARE</span>
+          <h2 className="font-heading landing-footer-title">What are you craving?</h2>
+          <p className="landing-footer-note">Start a chat with Genie and find your next meal.</p>
+          <Link href="/signup" className="btn btn-gold landing-cta">Meet Genie <span aria-hidden="true">↗</span></Link>
+          <small className="landing-footer-disclaimer">Twiggy Genie is a demo app. No real food is dispatched and no real payment is processed.</small>
         </div>
       </footer>
-    </div>
+    </main>
   );
 }
