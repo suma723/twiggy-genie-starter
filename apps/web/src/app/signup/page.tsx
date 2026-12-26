@@ -15,14 +15,13 @@ import {
   type FoodType,
   type Profile,
 } from "../../lib/api";
+import { isStrictValidEmail, suggestEmailTypo } from "../../lib/email";
 import { useSession } from "../../lib/session";
 
 const LocationPicker = dynamic(
   () => import("../../components/LocationPicker").then((m) => m.LocationPicker),
   { ssr: false },
 );
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignupPage() {
   const router = useRouter();
@@ -41,6 +40,7 @@ export default function SignupPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   function toggleAllergen(a: string) {
@@ -53,14 +53,20 @@ export default function SignupPage() {
     e.preventDefault();
     setError(null);
     setEmailError(null);
+    setEmailSuggestion(null);
     setPasswordError(null);
 
     const trimmedEmail = email.trim();
-    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+    if (!isStrictValidEmail(trimmedEmail)) {
       setEmailError(
         "Please enter a valid email address (for example, name@example.com).",
       );
       return;
+    }
+
+    const typo = suggestEmailTypo(trimmedEmail);
+    if (typo) {
+      setEmailSuggestion(typo);
     }
 
     if (password.length < 8) {
@@ -107,11 +113,22 @@ export default function SignupPage() {
       setAuth(res.token, res.user, res.profile);
       router.push("/");
     } catch (err) {
-      const typed = err as Error & { status?: number; code?: string };
+      const typed = err as Error & {
+        status?: number;
+        code?: string;
+        suggestion?: string;
+      };
       if (typed.code === "EMAIL_EXISTS" || typed.status === 409) {
         setEmailError(
           "An account with this email already exists. Try logging in instead.",
         );
+      } else if (typed.code === "INVALID_EMAIL_DOMAIN") {
+        setEmailError(
+          typed.message || "That email domain cannot receive mail.",
+        );
+        if (typed.suggestion) {
+          setEmailSuggestion(typed.suggestion);
+        }
       } else if (
         typed.message &&
         typed.message.toLowerCase().includes("email")
@@ -159,11 +176,32 @@ export default function SignupPage() {
               aria-invalid={Boolean(emailError)}
               value={email}
               onChange={(e) => {
-                setEmail(e.target.value);
+                const next = e.target.value;
+                setEmail(next);
                 if (emailError) setEmailError(null);
+                setEmailSuggestion(suggestEmailTypo(next));
+              }}
+              onBlur={() => {
+                setEmailSuggestion(suggestEmailTypo(email));
               }}
               placeholder="you@example.com"
             />
+            {emailSuggestion && (
+              <div className="email-typo-hint" role="status">
+                <span>Did you mean {emailSuggestion}?</span>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => {
+                    setEmail(emailSuggestion);
+                    setEmailSuggestion(null);
+                    setEmailError(null);
+                  }}
+                >
+                  Use this
+                </button>
+              </div>
+            )}
             {emailError && (
               <span role="alert" className="field-error">
                 {emailError}

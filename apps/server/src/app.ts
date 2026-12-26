@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type pg from "pg";
 import type { LanguageModel } from "ai";
+import type { MxCheckResult } from "./auth/email-mx.js";
 import { createChatRoutes } from "./genie/route.js";
 import { createMcpRoute } from "./mcp/route.js";
 import type { RateLimitConfig } from "./middleware/rate-limit.js";
@@ -47,6 +48,7 @@ export interface CreateAppOptions {
     login?: RateLimitConfig;
     evalToken?: RateLimitConfig;
   };
+  checkEmailMx?: (email: string) => Promise<MxCheckResult>;
 }
 
 const ONE_MINUTE_MS = 60 * 1000;
@@ -131,6 +133,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
         max: 60,
         windowMs: ONE_MINUTE_MS,
       },
+      checkEmailMx: options.checkEmailMx,
     }),
   );
 

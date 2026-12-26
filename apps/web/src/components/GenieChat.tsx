@@ -177,6 +177,7 @@ export function GenieChat() {
   const speakRepliesRef = useRef(false);
   const speechLangRef = useRef<SpeechLanguage>("en-IN");
   const hydratedUserIdRef = useRef<string | null>(null);
+  const celebratedOrderIdsRef = useRef<Set<string>>(new Set());
   const lastOrderStatusesRef = useRef<Record<string, string>>({});
   const messagesRef = useRef<UiMessage[]>([]);
   const metaRef = useRef({
@@ -195,7 +196,7 @@ export function GenieChat() {
     metaRef.current = {
       suggestionUsed,
       usualDismissed,
-      celebratedOrderId,
+      celebratedOrderId: celebratedOrderId ?? metaRef.current.celebratedOrderId,
     };
   }, [suggestionUsed, usualDismissed, celebratedOrderId]);
 
@@ -221,8 +222,26 @@ export function GenieChat() {
     [],
   );
 
+  const triggerOrderCelebration = useCallback(
+    (orderId: string, nextStatuses?: Record<string, string>) => {
+      if (celebratedOrderIdsRef.current.has(orderId)) return;
+      celebratedOrderIdsRef.current.add(orderId);
+      metaRef.current = {
+        ...metaRef.current,
+        celebratedOrderId: orderId,
+      };
+      if (userId) {
+        persistCurrentChat(userId, undefined, nextStatuses, {
+          celebratedOrderId: orderId,
+        });
+      }
+      setCelebratedOrderId(orderId);
+    },
+    [userId, persistCurrentChat],
+  );
+
   // Restore chat from per-user sessionStorage when returning to / or refreshing this tab.
-  // Never restores tokens or pending confirmation buttons (pending always comes from server).
+  // Never restores tokens, pending confirmation buttons, or replays past order animations.
   useEffect(() => {
     if (!ready || !token || !userId) {
       if (ready && !token) {
@@ -237,6 +256,9 @@ export function GenieChat() {
     hydratedUserIdRef.current = userId;
     lastOrderStatusesRef.current = restored.lastOrderStatuses;
     messagesRef.current = restored.messages;
+    if (restored.celebratedOrderId) {
+      celebratedOrderIdsRef.current.add(restored.celebratedOrderId);
+    }
     metaRef.current = {
       suggestionUsed: restored.suggestionUsed,
       usualDismissed: restored.usualDismissed,
@@ -247,7 +269,7 @@ export function GenieChat() {
     setMessages(restored.messages);
     setSuggestionUsed(restored.suggestionUsed);
     setUsualDismissed(restored.usualDismissed);
-    setCelebratedOrderId(restored.celebratedOrderId);
+    setCelebratedOrderId(null);
   }, [ready, token, userId]);
 
   // Keep per-user sessionStorage updated as chat progresses in this tab.
@@ -256,7 +278,7 @@ export function GenieChat() {
     persistCurrentChat(userId, messages, lastOrderStatusesRef.current, {
       suggestionUsed,
       usualDismissed,
-      celebratedOrderId,
+      celebratedOrderId: metaRef.current.celebratedOrderId,
     });
   }, [userId, messages, suggestionUsed, usualDismissed, celebratedOrderId, persistCurrentChat]);
 
@@ -670,12 +692,7 @@ export function GenieChat() {
                 [ord.order_id]: ord.status || "PLACED",
               };
               lastOrderStatusesRef.current = nextStatuses;
-              if (userId) {
-                persistCurrentChat(userId, undefined, nextStatuses, {
-                  celebratedOrderId: ord.order_id,
-                });
-              }
-              setCelebratedOrderId(ord.order_id);
+              triggerOrderCelebration(ord.order_id, nextStatuses);
               setReorderNotice(null);
             }
           } else if (event.type === "metrics" && event.metrics) {
@@ -780,12 +797,7 @@ export function GenieChat() {
             (data.order as { status?: string }).status || "PLACED",
         };
         lastOrderStatusesRef.current = nextStatuses;
-        if (userId) {
-          persistCurrentChat(userId, undefined, nextStatuses, {
-            celebratedOrderId: data.order.order_id,
-          });
-        }
-        setCelebratedOrderId(data.order.order_id);
+        triggerOrderCelebration(data.order.order_id, nextStatuses);
         setReorderNotice(null);
       }
       const cleanReply = cleanDisplayText(data.reply || "Done.");
@@ -909,119 +921,123 @@ export function GenieChat() {
                   </p>
                 </div>
 
-                {usual && !usualDismissed && (
-                  <div
-                    className="suggestion-card"
-                    style={{ cursor: "default" }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "0.5rem",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: "0.75rem",
-                          fontWeight: 700,
-                          color: "var(--accent)",
-                          textTransform: "uppercase",
-                          letterSpacing: "0.03em",
-                        }}
+                {((usual && !usualDismissed) || (suggestion && !suggestionUsed)) && (
+                  <div className="suggestion-pair">
+                    {usual && !usualDismissed && (
+                      <div
+                        className="suggestion-card"
+                        style={{ cursor: "default" }}
                       >
-                        Your usual · {usual.restaurant_name}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => setUsualDismissed(true)}
-                      >
-                        Not today
-                      </button>
-                    </div>
-                    <span style={{ fontWeight: 700, fontSize: "0.98rem" }}>
-                      {usual.dish_name} — ₹{usual.price} ({usual.eta_minutes} min)
-                      {usual.price_changed && (
-                        <span
-                          className="badge badge-yellow"
-                          style={{ marginLeft: "0.45rem" }}
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "0.5rem",
+                          }}
                         >
-                          was ₹{usual.last_price}
+                          <span
+                            style={{
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                              color: "var(--accent)",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.03em",
+                            }}
+                          >
+                            Your usual · {usual.restaurant_name}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => setUsualDismissed(true)}
+                          >
+                            Not today
+                          </button>
+                        </div>
+                        <span style={{ fontWeight: 700, fontSize: "0.98rem" }}>
+                          {usual.dish_name} — ₹{usual.price} ({usual.eta_minutes} min)
+                          {usual.price_changed && (
+                            <span
+                              className="badge badge-yellow"
+                              style={{ marginLeft: "0.45rem" }}
+                            >
+                              was ₹{usual.last_price}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                    <span className="muted" style={{ fontSize: "0.84rem" }}>
-                      {usual.reason} Clicking only previews — nothing is ordered until you say yes.
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ width: "fit-content", marginTop: "0.2rem" }}
-                      disabled={busy}
-                      onClick={() => {
-                        setUsualDismissed(true);
-                        void sendChatText(usual.prompt);
-                      }}
-                    >
-                      Preview my usual
-                    </button>
-                  </div>
-                )}
+                        <span className="muted" style={{ fontSize: "0.84rem" }}>
+                          {usual.reason} Clicking only previews — nothing is ordered until you say yes.
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ width: "fit-content", marginTop: "auto" }}
+                          disabled={busy}
+                          onClick={() => {
+                            setUsualDismissed(true);
+                            void sendChatText(usual.prompt);
+                          }}
+                        >
+                          Preview my usual
+                        </button>
+                      </div>
+                    )}
 
-                {suggestion && !suggestionUsed && (
-                  <div className="suggestion-card" style={{ cursor: "default" }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "0.5rem",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: "0.75rem",
-                          fontWeight: 700,
-                          color: "var(--accent)",
-                          textTransform: "uppercase",
-                          letterSpacing: "0.03em",
-                        }}
-                      >
-                        {weatherData?.weather ? "Weather pick" : "Safe pick"} ·{" "}
-                        {suggestion.restaurant_name}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        disabled={busy}
-                        onClick={() => void loadSuggestion([suggestion.dish_id])}
-                      >
-                        Another pick
-                      </button>
-                    </div>
-                    <span style={{ fontWeight: 700, fontSize: "0.98rem", display: "inline-flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                      <VegDot vegType={suggestion.veg_type} />
-                      <span>
-                        {suggestion.dish_name} — ₹{suggestion.price} ({suggestion.eta_minutes} min)
-                      </span>
-                    </span>
-                    <span className="muted" style={{ fontSize: "0.84rem" }}>
-                      {suggestion.reason} Tap Preview to ask Genie (won&apos;t order automatically).
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ width: "fit-content", marginTop: "0.2rem" }}
-                      disabled={busy}
-                      onClick={() => {
-                        setSuggestionUsed(true);
-                        void sendChatText(suggestion.prompt);
-                      }}
-                    >
-                      Preview suggestion
-                    </button>
+                    {suggestion && !suggestionUsed && (
+                      <div className="suggestion-card" style={{ cursor: "default" }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "0.5rem",
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                              color: "var(--accent)",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.03em",
+                            }}
+                          >
+                            {weatherData?.weather ? "Weather pick" : "Safe pick"} ·{" "}
+                            {suggestion.restaurant_name}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={busy}
+                            onClick={() => void loadSuggestion([suggestion.dish_id])}
+                          >
+                            Another pick
+                          </button>
+                        </div>
+                        <span style={{ fontWeight: 700, fontSize: "0.98rem", display: "inline-flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                          <VegDot vegType={suggestion.veg_type} />
+                          <span>
+                            {suggestion.dish_name} — ₹{suggestion.price} ({suggestion.eta_minutes} min)
+                          </span>
+                        </span>
+                        <span className="muted" style={{ fontSize: "0.84rem" }}>
+                          {suggestion.reason} Tap Preview to ask Genie (won&apos;t order automatically).
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ width: "fit-content", marginTop: "auto" }}
+                          disabled={busy}
+                          onClick={() => {
+                            setSuggestionUsed(true);
+                            void sendChatText(suggestion.prompt);
+                          }}
+                        >
+                          Preview suggestion
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1091,13 +1107,6 @@ export function GenieChat() {
                 )}
               </div>
             ))}
-
-            {celebratedOrderId && (
-              <ChefCatCelebration
-                orderId={celebratedOrderId}
-                onDismiss={() => setCelebratedOrderId(null)}
-              />
-            )}
 
             {pending && (
               <div className="preview-card">
@@ -1275,6 +1284,13 @@ export function GenieChat() {
           </div>
         </div>
       </div>
+
+      {celebratedOrderId && (
+        <ChefCatCelebration
+          orderId={celebratedOrderId}
+          onDismiss={() => setCelebratedOrderId(null)}
+        />
+      )}
 
       {cartOpen && (
         <div

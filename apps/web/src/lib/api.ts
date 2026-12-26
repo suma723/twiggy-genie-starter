@@ -260,13 +260,17 @@ export async function apiFetch<T>(
   const data = (await res.json().catch(() => ({}))) as T & {
     error?: string;
     message?: string;
+    suggestion?: string;
   };
   if (!res.ok) {
     const err = new Error(
       data.message || `Request failed (${res.status})`,
-    ) as Error & { status?: number; code?: string };
+    ) as Error & { status?: number; code?: string; suggestion?: string };
     err.status = res.status;
     err.code = data.error;
+    if (typeof data.suggestion === "string") {
+      err.suggestion = data.suggestion;
+    }
     throw err;
   }
   return data;

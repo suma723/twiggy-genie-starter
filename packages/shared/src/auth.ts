@@ -9,6 +9,7 @@ import {
   type Diet,
   type FoodType,
 } from "./dataset.js";
+import { isStrictValidEmail } from "./email.js";
 
 export const CITY_BOUNDS: Record<
   City,
@@ -171,8 +172,10 @@ export const EmailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .email("Enter a valid email address.")
-  .max(254);
+  .max(254)
+  .refine(isStrictValidEmail, {
+    message: "Enter a valid email address (for example, name@example.com).",
+  });
 
 export const PasswordSchema = z
   .string()

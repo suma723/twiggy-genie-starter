@@ -13,6 +13,7 @@ import {
   isPointWithinCity,
   LoginRequestSchema,
   SignupRequestSchema,
+  suggestEmailTypo,
 } from "@twiggy/shared";
 import { Hono } from "hono";
 import type pg from "pg";
@@ -23,6 +24,7 @@ import {
   hashToken,
   verifyPassword,
 } from "../auth/crypto.js";
+import { checkEmailDomainMx, type MxCheckResult } from "../auth/email-mx.js";
 import { requireAuth } from "../auth/middleware.js";
 import { formatZodError, parseJsonBody } from "../http.js";
 import {
@@ -38,6 +40,7 @@ export interface AuthRoutesOptions {
   getDb: () => pg.Pool;
   signupRateLimit: RateLimitConfig;
   loginRateLimit: RateLimitConfig;
+  checkEmailMx?: (email: string) => Promise<MxCheckResult>;
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -62,6 +65,22 @@ export function createAuthRoutes(options: AuthRoutesOptions): Hono<AppEnv> {
 
       const parsed = SignupRequestSchema.safeParse(parsedBody.data);
       if (!parsed.success) return formatZodError(c, parsed.error);
+
+      const mxChecker = options.checkEmailMx ?? checkEmailDomainMx;
+      const mxResult = await mxChecker(parsed.data.email);
+      if (!mxResult.ok) {
+        const suggestion = suggestEmailTypo(parsed.data.email);
+        return c.json(
+          {
+            error: "INVALID_EMAIL_DOMAIN",
+            message: suggestion
+              ? `That email domain cannot receive mail. Did you mean ${suggestion}?`
+              : "That email domain cannot receive mail. Please check for typos and try again.",
+            ...(suggestion ? { suggestion } : {}),
+          },
+          400,
+        );
+      }
 
       if (
         parsed.data.lat !== undefined &&
