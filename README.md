@@ -55,46 +55,124 @@ All safety rules (diet, `food_types`, allergens, dislikes, additive chat exclusi
 
 ## Quick Test Token & MCP Client Setup
 
-### 1. Create a Fresh Eval/Test Token
-`POST /api/eval/token` creates a fresh user with the given profile and returns a Bearer token valid for at least 7 days (`EVAL_TOKEN_TTL_DAYS`).
+No local repo clone is required to try the live MCP server.
 
+> **Verification note:** Only the PowerShell requests and the automated MCP client test have been verified end to end. The client config snippets below are provided for convenience and have not each been tested inside those apps.
+
+### 1. Create a Fresh Eval/Test Token
+`POST /api/eval/token` creates a fresh user with the given profile and returns a Bearer token valid for at least 7 days (`EVAL_TOKEN_TTL_DAYS`). Tokens expire — when one stops working (HTTP `401`), simply run the request again to get a new token (or create one on the **Profile** page after signing in on the live web app).
+
+**macOS / Linux (`curl`):**
 ```bash
 curl -X POST https://twiggy-genie-starter-2.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Response:
-```json
-{"token":"<your-bearer-token>"}
+**Windows (PowerShell):**
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "https://twiggy-genie-starter-2.onrender.com/api/eval/token" `
+  -ContentType "application/json" `
+  -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-*(Also accepts the wrapped shape `{"profile": {"diet": ..., "allergens": ..., "city": ..., "budget": ...}}`.)*
+Response:
+```json
+{"token":"YOUR_TOKEN"}
+```
 
-### 2. Connect with MCP Inspector
+*(Also accepts the wrapped shape `{"profile": {"diet": ..., "allergens": ..., "city": ..., "budget": ...}}`. Replace `YOUR_TOKEN` in the configs below with the returned token; never commit a real token.)*
+
+### 2. MCP Inspector
 ```bash
 npx @modelcontextprotocol/inspector
 ```
 - **Transport:** `Streamable HTTP`
 - **URL:** `https://twiggy-genie-starter-2.onrender.com/mcp`
-- **Header:** `Authorization: Bearer <your-bearer-token>`
-- Click **Connect**, then **List Tools** to verify the 8 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
+- **Header:** `Authorization: Bearer YOUR_TOKEN`
+- Click **Connect**, then **List Tools** to view the 8 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
 
-### 3. Connect with Cursor (Remote HTTP config)
+### 3. Cursor
+Add to `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a workspace):
 ```json
 {
   "mcpServers": {
     "twiggy-genie": {
       "url": "https://twiggy-genie-starter-2.onrender.com/mcp",
       "headers": {
-        "Authorization": "Bearer <your-bearer-token>"
+        "Authorization": "Bearer YOUR_TOKEN"
       }
     }
   }
 }
 ```
 
-### 4. Local Smoke Test
+### 4. Codex
+Add to `~/.codex/config.toml`:
+```toml
+[mcp_servers.twiggy-genie]
+url = "https://twiggy-genie-starter-2.onrender.com/mcp"
+bearer_token_env_var = "TWIGGY_TOKEN"
+```
+
+Set `TWIGGY_TOKEN` before launching Codex:
+- **Windows (PowerShell — current session):**
+  ```powershell
+  $env:TWIGGY_TOKEN = "YOUR_TOKEN"
+  ```
+- **Windows (PowerShell — persist for your user, then reopen terminal):**
+  ```powershell
+  [Environment]::SetEnvironmentVariable("TWIGGY_TOKEN", "YOUR_TOKEN", "User")
+  ```
+- **macOS / Linux (bash / zsh — current session):**
+  ```bash
+  export TWIGGY_TOKEN="YOUR_TOKEN"
+  ```
+
+### 5. Antigravity
+Add to `~/.gemini/config/mcp_config.json`:
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "serverUrl": "https://twiggy-genie-starter-2.onrender.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
+
+### 6. VS Code
+Add to `.vscode/mcp.json` in your workspace (prompts securely for the token instead of hardcoding it):
+```json
+{
+  "inputs": [
+    {
+      "id": "twiggy-token",
+      "type": "promptString",
+      "description": "Twiggy Genie Bearer token",
+      "password": true
+    }
+  ],
+  "servers": {
+    "twiggy-genie": {
+      "type": "http",
+      "url": "https://twiggy-genie-starter-2.onrender.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:twiggy-token}"
+      }
+    }
+  }
+}
+```
+
+### 7. ChatGPT
+ChatGPT cannot connect directly to this server because `/mcp` authenticates with a Bearer token and does not implement OAuth.
+
+### 8. Smoke Test (`/health`)
 ```bash
 curl https://twiggy-genie-starter-2.onrender.com/health
 ```
