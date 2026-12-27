@@ -9,7 +9,7 @@ This document explains how Twiggy Genie is structured, why safety-critical logic
 ```mermaid
 flowchart LR
   User["User (Browser / Voice)"] --> Web["Next.js Web App (apps/web)"]
-  Ext["Outside MCP Client (Inspector, Cursor, Claude Desktop)"] -->|"Bearer Token / Streamable HTTP"| Mcp["/mcp (Official MCP SDK v2)"]
+  Ext["Outside MCP Client (Inspector, Cursor)"] -->|"Bearer Token / Streamable HTTP"| Mcp["/mcp (Official MCP SDK v2)"]
 
   Web -->|"REST + Bearer Token"| Rest["Hono REST API (apps/server)"]
   Web -->|"POST /api/chat (SSE stream)"| Genie["Genie Agent (Vercel AI SDK + Gemini)"]
@@ -95,7 +95,7 @@ Therefore, order placement is enforced at **two independent code layers**:
    - `place_order` executes atomically inside a Postgres transaction: verifies ownership, expiry, `cart_hash` equality (detects cart or price changes after preview), re-runs all diet/allergen/open-hours/budget guardrails, checks `confirm_high_value` (> ₹2,000) and `confirm_over_budget`, sets `used_at`, and inserts the order with a `UNIQUE` constraint on `orders.confirmation_id`.
    - Two simultaneous `place_order` calls with the same `confirmation_id` can create **at most one** order; the second returns `CONFIRMATION_ALREADY_USED` with the existing `order_id`.
 
-*Known limit for outside MCP clients:* The remote `/mcp` endpoint still exposes `place_order` per the official contract (so Claude Desktop, Cursor, MCP Inspector, and automated tests can execute `preview_order` → `place_order`). The server cannot prove that a human approved the call inside a third-party client, though it still guarantees confirmation-id validity, expiry, single-use atomicity, and all safety guardrails.
+*Known limit for outside MCP clients:* The remote `/mcp` endpoint still exposes `place_order` per the official contract (so Cursor, MCP Inspector, and automated tests can execute `preview_order` → `place_order`). The server cannot prove that a human approved the call inside a third-party client, though it still guarantees confirmation-id validity, expiry, single-use atomicity, and all safety guardrails.
 
 ---
 

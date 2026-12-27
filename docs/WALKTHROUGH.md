@@ -67,7 +67,7 @@ Eight dataset restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111
 Checks are **fail-closed** in `packages/core/src/guardrails.ts`. Missing or unknown `veg_type`, `jain_friendly`, or `allergens` block the dish. Allergies mentioned in chat (`exclude_allergens`) are persisted on the cart, can only *add* restrictions, survive clearing items, and reset only after an order is placed. And `place_order` re-runs every check against the current profile and dish rows inside Postgres.
 
 ### Q6: Can an outside MCP client skip the user's "yes"?
-An outside MCP client (like Cursor or Claude Desktop) has access to `place_order` as required by the contest contract. The MCP server cannot cryptographically prove a human said `"yes"` inside a third-party app — we document that honestly in `README.md`. However, the client still must get a valid, unexpired, single-use `confirmation_id` from `preview_order` and pass every server-side safety guardrail.
+An outside MCP client (like Cursor or MCP Inspector) has access to `place_order` as required by the contest contract. The MCP server cannot cryptographically prove a human said `"yes"` inside a third-party app — we document that honestly in `README.md`. However, the client still must get a valid, unexpired, single-use `confirmation_id` from `preview_order` and pass every server-side safety guardrail.
 
 ### Q7: How did you use AI tools during the build?
 I used **Claude**, **Antigravity**, and **Codex** across planning, scaffolding, implementing modules, debugging, writing tests, and refining the UI — while keeping a strict module gate (`AGENTS.md`), running real tests and evals after each step, checking live deployments myself, and reviewing safety rules and git commits before pushing.
