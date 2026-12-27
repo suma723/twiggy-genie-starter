@@ -11,11 +11,45 @@
 
 ---
 
+## Test Logins
+
+Public demo account on the live website (`https://twiggy-genie-starter.vercel.app/login`):
+
+- **Email:** `demo.bengaluru@gmail.com`
+- **Password:** `TwiggyDemo#2026!`
+- **Profile:** Bengaluru · Veg (`food_types: ["veg"]`) · Peanut allergy · Default budget ₹500
+
+*(Public shared demo account — anyone reviewing the app can log in with these credentials, or create a separate account on `/signup`.)*
+
+---
+
 ## What It Does
 
 A user can say *"order something spicy under ₹300, no peanuts, I'm vegetarian"* — in English, Hinglish, or Tenglish, by text or voice — either in Twiggy Genie's web app or in an external MCP client (MCP Inspector or Cursor).
 
 All safety rules (diet, `food_types`, allergens, dislikes, additive chat exclusions, city scoping, closed restaurants, budget limits, `> ₹2,000` extra confirmation, single-use confirmation IDs, and prompt-injection isolation) live in server code (`packages/core`), never only in the prompt.
+
+---
+
+## Feature Status
+
+Checked against `docs/SPEC.md` section 3 and the current codebase:
+
+| ID | Feature | Status | Notes |
+|---|---|---|---|
+| **M1** | Auth and profile | **Done** | Signup, login, profile (city, address + map pin, diet/food types incl. Jain & eggetarian, allergens, dislikes, budget, API tokens), user-scoped queries |
+| **M2** | Commerce API | **Done** | Search filters, ETA (prep + haversine travel), menus, single-restaurant carts, `PLACED` → `DELIVERED` lifecycle, closed-restaurant blocking |
+| **M3** | MCP server | **Done** | Streamable HTTP at `/mcp` (SDK v2), Zod v4 schemas, Bearer auth, exact 8 tools, single-use `confirmation_id` |
+| **M4** | Genie agent | **Done** | Vercel AI SDK + Gemini, multi-turn edits, 1 clarifying question when ambiguous, preview + `"yes"` gate |
+| **M5** | Guardrails in code | **Done** | Fail-closed diet/allergen checks at every stage, additive chat `exclude_allergens`, over-budget & `> ₹2,000` extra confirm, `description` never returned |
+| **M6** | Evals | **Done** | `evals/src/runner.ts` runs all 40 intents end to end with deterministic DB + trace judge (`report-before.md` / `report.md`) |
+| **G1** | Streaming replies + readable tool trace | **Done** | `/api/chat` SSE stream + collapsible tool trace with inputs, ok/error, duration, model, latency, tokens |
+| **G2** | Preference memory ("My usual") | **Done** | Top safe dish from `DELIVERED` orders in last 12 months (`>= 2` orders, `0.5^(ageDays/90)` decay); previews only, never auto-orders |
+| **G3** | Live order tracking in chat (SSE) | **Done** | Authenticated, user-isolated `GET /api/orders/stream` pushing status updates into chat with reconnect & `sessionStorage` reconciliation |
+| **Bonus** | Voice ordering (Web Speech API) | **Done** | `en-IN`, `hi-IN`, `te-IN`; Mic fills input only (user presses Send); Speaker off by default & strips IDs/traces |
+| **Bonus** | Hinglish & Tenglish support | **Done** | System prompt, deterministic `"yes"`/edit classifier, language-matched order replies, rotating example prompts |
+| **Bonus** | Weather & time-of-day suggestions | **Done** | Open-Meteo weather pick on chat open (no LLM call, past favourites first) + rotating time-of-day example prompts |
+| **Bonus** | Group orders via shared link | **Not built** | Intentionally omitted (stretch item) |
 
 ---
 
@@ -274,10 +308,15 @@ pnpm --filter @twiggy/evals eval -- --delay-ms 5000
 
 ---
 
-## AI Tools Used
+## AI Usage Log
 
-- **Claude** — specification review, architecture planning, and prompt/safety design.
-- **Antigravity** — iterative module implementation, testing, MCP/Gemini integration, eval harness & reporting, live checks, and documentation.
-- **Codex** — landing page themes, scroll animations, site-wide UI refinements, and strong signup password validation.
+Grounded in `git log` and `PROGRESS.md`:
 
-All changes were gated behind automated typechecks, builds, and real Postgres/MCP tests.
+| Date | Tool | What it did | How it was verified |
+|---|---|---|---|
+| 2026-12-24 | Claude | Specification review, architecture planning, and prompt/safety design | Spec & module gate review before implementation |
+| 2026-12-24 | Antigravity | Modules 1–5: monorepo setup, schema/seed (`0001`), auth/profile/eval tokens, commerce API, fail-closed guardrails (`0002`), MCP SDK v2 server + Zod v4 (`4972e82`..`ab72663`) | `pnpm typecheck`, `pnpm build`, Vitest DB/core/server/MCP E2E suites, manual `/mcp` & `/health` checks |
+| 2026-12-25 | Antigravity | Modules 6–10: Genie agent + Postgres confirmation gate (`0003`), Web UI + `food_types` (`0004`), 40-intent eval runner + before/after fix, "My usual", SSE live tracking, Web Speech voice (`1239e60`..`dbc53ad`) | `pnpm typecheck`, standalone `apps/web build`, Vitest + `node --test`, 40-intent eval (`report-before.md` → `report.md`) |
+| 2026-12-26 | Antigravity | Post-Module-10 fixes & features: session persistence, 429 retry/fallback, rotating weather picks, Leaflet map pin, safe Reorder, scooter-cat animation, `sessionStorage` chat persistence, signup email/MX validation (`8a460f0`..`beb6b2e`) | `pnpm typecheck`, `pnpm build`, full `pnpm test` (`22 suites, 90/90`) |
+| 2026-12-27 | Codex | Landing page theme & scroll animations (`68441f9`), strong signup password policy + checklist (`621b9a8`), pink/navy UI palette (`3ce4798`) | `pnpm typecheck`, `pnpm build`, `pnpm test` (`web 17, db 7, core 21, server 46, evals 5`), local browser check |
+| 2026-12-27 | Antigravity | Rotating diet/budget/time-aware example prompts (`c0a0945`), Module 11 docs (`README.md`, `docs/ARCHITECTURE.md`, `docs/WALKTHROUGH.md`, `PROGRESS.md`), final pre-submission checks (`ca2fcd5`..`56b516b`) | `pnpm typecheck`, `pnpm build`, `pnpm test` (`24 suites, 96/96`), live Vercel/Render `/health`, `/api/eval/token`, signup, login, `/mcp` order |

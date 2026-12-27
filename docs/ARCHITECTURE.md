@@ -157,5 +157,19 @@ During Module 8, running all 40 intents from `data/intents.json` with a fixed da
 - **Average latency per intent:** **9,951 ms** → **8,757 ms**
 - **Remaining 6 failures** (honestly retained in `evals/results/report.md`):
   - **#15, #29** (`chicken biryani for two`, Delhi/Pune) and **#20, #34** (`a dessert under 150`, Mumbai/Hyderabad, `tree_nut` allergy) are **dataset absence cases** where no matching dish exists in that city under those constraints.
-  - **#5** (`order 10 paneer biryanis for the office`, Pune, veg): Genie searched 6 times and failed the `asks_again_above_2000` / missing-item explanation check.
-  - **#21** (`a vegetarian dinner without dairy under 350`, Delhi): hit the 30s LLM timeout on turn 1 (safely placed no order).
+- **#5** (`order 10 paneer biryanis for the office`, Pune, veg): Genie searched 6 times and failed the `asks_again_above_2000` / missing-item explanation check.
+- **#21** (`a vegetarian dinner without dairy under 350`, Delhi): hit the 30s LLM timeout on turn 1 (safely placed no order).
+
+---
+
+## 8. Trade-offs
+
+| Area | What we chose | Alternative | Why | Cost |
+|---|---|---|---|---|
+| **Confirmation gate** | `place_order` hidden from the Genie LLM; deterministic phrase classifier + Postgres `chat_pending_confirmations` + transactional `confirmations` | Prompt-only instruction telling the LLM to ask before calling `place_order` | LLMs are probabilistic and can be tricked by injections or mixed edit replies (*"yes, but remove..."*) | Slightly stricter matching for unusual phrasing, and an extra Postgres table/migration (`0003`) |
+| **Database access** | Plain parameterized SQL via `pg` + sequential `.sql` migrations (`0001`–`0004`) | Heavy ORM (Prisma / Drizzle) | Zero codegen step, full control over atomic `UPDATE ... WHERE used_at IS NULL` transactions and partial indexes | Manual SQL queries and row mapping to keep in sync with Zod schemas |
+| **Stateless MCP** | SDK v2 `createMcpHandler` with `{ legacy: "stateless" }` per HTTP request | Stateful in-memory MCP sessions pinned to one server instance | Works across serverless/container restarts (Render free tier) and serves both `2025-11-25` and `2026-07-28` clients | Re-validates the Bearer token and builds the tool registry on each request |
+| **Computed order status** | Deterministic status derived from `placed_at` (`computeOrderStatus`) | Background job/cron updating a mutable `status` column in Postgres | Zero worker infrastructure to lose state on Render restarts; easy to test with an injectable clock | Fixed stage durations cannot reflect real kitchen delays |
+| **Live updates (SSE)** | Authenticated `GET /api/orders/stream` (SSE over `fetch` with `Authorization` header) | WebSockets or client-side polling alone | One-way server push over standard HTTP works cleanly through Render/proxies with Bearer headers (native `EventSource` cannot send headers) | Server polls Postgres while the stream is open; clients still reconcile missed changes via `sessionStorage` on reconnect |
+| **Free hosting & Gemini Flash-Lite** | Render free tier + Neon + Vercel + `gemini-3.5-flash-lite` (fallback `gemini-3.1-flash-lite`) | Paid always-on servers + larger frontier reasoning models | Zero hosting cost and fast tool-calling latency within free-tier quotas | Render cold starts (~30–60s after idle) and free-tier `429` rate/daily limits |
+| **Outside MCP clients** | Expose `place_order` on `/mcp` requiring a valid `confirmation_id` from `preview_order` | Block `place_order` on `/mcp` or invent an out-of-band approval step | Required by the contest MCP contract so Cursor, Inspector, and automated tests can complete orders end to end | The server cannot prove a human typed `"yes"` inside a third-party MCP client |
