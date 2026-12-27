@@ -37,6 +37,8 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
     5. Portal landing palette (`#21143a`, `#302365`, `#ff6577`, `#ffbd91`, `#fff8ef`, `#d8c9ff`) + `Baloo 2` / `Mukta` fonts applied across all inside pages with readable light and dark mode contrast.
     6. Landing page (`LandingPage.tsx`): visible `"Log in"` button beside `"Sign up"` (hero & footer) and all sections/cards visible immediately (`opacity: 1; visibility: visible`) without scroll events.
     7. Signup email validation (`packages/shared/src/email.ts`, `apps/server/src/auth/email-mx.ts`, `apps/web/src/lib/email.ts`, `apps/web/src/app/signup/page.tsx`): strict format, typo suggestions (e.g. `gmail.con` → `gmail.com` with `"Use this"` button), server MX check rejecting domains with no MX record (`INVALID_EMAIL_DOMAIN`, 400) and failing open on transient DNS lookup failures. `/api/eval/token` is unaffected.
+  - Current UI pass: landing-only warm cream/ink/coral light palette and deep plum/cream/coral dark palette cover the header, hero, portal art, feature cards, How it works, order timeline and footer. Palette overrides are scoped to the landing route; other app pages keep their existing theme. Landing layout and motion are unchanged in this palette refinement.
+  - Visual comparison captured in the local browser for both themes. `pnpm typecheck`, `pnpm build`, and `pnpm test` all passed (web 12, db 7, core 21, server 45, evals 5). Awaiting user approval before committing. Files changed: `apps/web/src/components/AppShell.tsx`, `apps/web/src/app/globals.css`.
 
 ### What is left
 - User review of Module 10 (`REVIEW`).

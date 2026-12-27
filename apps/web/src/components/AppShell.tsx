@@ -13,7 +13,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isChat = isHome && ready && Boolean(token);
   const isLanding = isHome && !isChat;
 
-  const frameClass = isChat ? "app-frame app-frame-chat" : "app-frame";
+  const frameClass = isChat
+    ? "app-frame app-frame-chat"
+    : isLanding
+      ? "app-frame app-frame-landing"
+      : "app-frame";
   const mainClass = isChat
     ? "page-shell-chat"
     : isLanding
