@@ -31,6 +31,11 @@ import {
   saveChatState,
   type OrderSnapshotItem,
 } from "../lib/chat-storage";
+import {
+  getBrowserLocalStorage,
+  pickExamplePrompts,
+  type DisplayedExamplePrompt,
+} from "../lib/example-prompts";
 import { useSession } from "../lib/session";
 import { CartPanel } from "./CartPanel";
 import { ChefCatCelebration } from "./ChefCatCelebration";
@@ -132,25 +137,11 @@ function nextSuggestionSeed(): number {
   }
 }
 
-const EXAMPLE_PROMPTS = [
-  {
-    label: "English",
-    text: "Something spicy under ₹300",
-  },
-  {
-    label: "Hinglish",
-    text: "Koi acchi biryani dikhao, no peanuts",
-  },
-  {
-    label: "Tenglish",
-    text: "Quick dinner recommend cheyyi",
-  },
-] as const;
-
 export function GenieChat() {
   const router = useRouter();
   const { ready, token, profile } = useSession();
 
+  const [examplePrompts, setExamplePrompts] = useState<DisplayedExamplePrompt[]>([]);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -177,6 +168,7 @@ export function GenieChat() {
   const speakRepliesRef = useRef(false);
   const speechLangRef = useRef<SpeechLanguage>("en-IN");
   const hydratedUserIdRef = useRef<string | null>(null);
+  const examplePromptsUserIdRef = useRef<string | null>(null);
   const celebratedOrderIdsRef = useRef<Set<string>>(new Set());
   const lastOrderStatusesRef = useRef<Record<string, string>>({});
   const messagesRef = useRef<UiMessage[]>([]);
@@ -246,6 +238,7 @@ export function GenieChat() {
     if (!ready || !token || !userId) {
       if (ready && !token) {
         hydratedUserIdRef.current = null;
+        examplePromptsUserIdRef.current = null;
         lastOrderStatusesRef.current = {};
       }
       return;
@@ -270,7 +263,17 @@ export function GenieChat() {
     setSuggestionUsed(restored.suggestionUsed);
     setUsualDismissed(restored.usualDismissed);
     setCelebratedOrderId(null);
-  }, [ready, token, userId]);
+
+    if (profile && examplePromptsUserIdRef.current !== userId) {
+      examplePromptsUserIdRef.current = userId;
+      setExamplePrompts(
+        pickExamplePrompts(profile, {
+          hour: new Date().getHours(),
+          storage: getBrowserLocalStorage(),
+        }),
+      );
+    }
+  }, [ready, token, userId, profile]);
 
   // Keep per-user sessionStorage updated as chat progresses in this tab.
   useEffect(() => {
@@ -1042,9 +1045,9 @@ export function GenieChat() {
                 )}
 
                 <div className="example-grid" aria-label="Example prompts">
-                  {EXAMPLE_PROMPTS.map((ex) => (
+                  {examplePrompts.map((ex) => (
                     <button
-                      key={ex.text}
+                      key={ex.id}
                       type="button"
                       className="example-card"
                       disabled={busy}
