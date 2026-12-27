@@ -177,10 +177,27 @@ export const EmailSchema = z
     message: "Enter a valid email address (for example, name@example.com).",
   });
 
+export function getPasswordRequirementStatus(password: string) {
+  return [
+    { id: "length", label: "At least 8 characters", met: password.length >= 8 },
+    { id: "uppercase", label: "An uppercase letter", met: /\p{Lu}/u.test(password) },
+    { id: "lowercase", label: "A lowercase letter", met: /\p{Ll}/u.test(password) },
+    { id: "number", label: "A number", met: /\p{N}/u.test(password) },
+    { id: "special", label: "A special character", met: /[^\p{L}\p{N}\s]/u.test(password) },
+  ] as const;
+}
+
 export const PasswordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters.")
-  .max(128);
+  .max(128)
+  .superRefine((password, ctx) => {
+    for (const requirement of getPasswordRequirementStatus(password).slice(1)) {
+      if (!requirement.met) {
+        ctx.addIssue({ code: "custom", message: `Password must include ${requirement.label.toLowerCase()}.` });
+      }
+    }
+  });
 
 const FOOD_TYPE_ORDER: readonly FoodType[] = ["veg", "egg", "nonveg", "jain"];
 

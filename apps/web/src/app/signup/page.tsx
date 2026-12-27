@@ -23,6 +23,16 @@ const LocationPicker = dynamic(
   { ssr: false },
 );
 
+function getPasswordRequirementStatus(password: string) {
+  return [
+    { id: "length", label: "At least 8 characters", met: password.length >= 8 },
+    { id: "uppercase", label: "An uppercase letter", met: /\p{Lu}/u.test(password) },
+    { id: "lowercase", label: "A lowercase letter", met: /\p{Ll}/u.test(password) },
+    { id: "number", label: "A number", met: /\p{N}/u.test(password) },
+    { id: "special", label: "A special character", met: /[^\p{L}\p{N}\s]/u.test(password) },
+  ] as const;
+}
+
 export default function SignupPage() {
   const router = useRouter();
   const { setAuth } = useSession();
@@ -42,6 +52,8 @@ export default function SignupPage() {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const passwordRequirements = getPasswordRequirementStatus(password);
+  const passwordIsValid = passwordRequirements.every((requirement) => requirement.met);
 
   function toggleAllergen(a: string) {
     setAllergens((prev) =>
@@ -69,8 +81,8 @@ export default function SignupPage() {
       setEmailSuggestion(typo);
     }
 
-    if (password.length < 8) {
-      setPasswordError("Password must be at least 8 characters.");
+    if (!passwordIsValid) {
+      setPasswordError("Meet all password requirements before continuing.");
       return;
     }
 
@@ -129,6 +141,11 @@ export default function SignupPage() {
         if (typed.suggestion) {
           setEmailSuggestion(typed.suggestion);
         }
+      } else if (
+        typed.code === "VALIDATION_ERROR" &&
+        typed.message?.toLowerCase().includes("password")
+      ) {
+        setPasswordError(typed.message);
       } else if (
         typed.message &&
         typed.message.toLowerCase().includes("email")
@@ -210,19 +227,29 @@ export default function SignupPage() {
           </div>
 
           <div className="field">
-            <label htmlFor="signup-password">Password (min 8 characters)</label>
+            <label htmlFor="signup-password">Password</label>
             <PasswordInput
               id="signup-password"
               name="password"
               autoComplete="new-password"
               minLength={8}
+              ariaDescribedBy="signup-password-requirements"
+              invalid={Boolean(passwordError)}
               value={password}
               onChange={(val) => {
                 setPassword(val);
                 if (passwordError) setPasswordError(null);
               }}
-              placeholder="At least 8 characters"
+              placeholder="Create a strong password"
             />
+            <ul id="signup-password-requirements" className="password-requirements" aria-label="Password requirements" aria-live="polite">
+              {passwordRequirements.map((requirement) => (
+                <li className={`password-requirement ${requirement.met ? "is-met" : ""}`} key={requirement.id}>
+                  <span aria-hidden="true">{requirement.met ? "✓" : "○"}</span>
+                  {requirement.label}
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="field">

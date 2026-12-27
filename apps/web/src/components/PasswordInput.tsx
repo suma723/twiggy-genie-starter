@@ -11,6 +11,8 @@ interface PasswordInputProps {
   placeholder?: string;
   required?: boolean;
   minLength?: number;
+  ariaDescribedBy?: string;
+  invalid?: boolean;
 }
 
 export function PasswordInput({
@@ -22,6 +24,8 @@ export function PasswordInput({
   placeholder,
   required = true,
   minLength,
+  ariaDescribedBy,
+  invalid = false,
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
 
@@ -35,6 +39,8 @@ export function PasswordInput({
         autoComplete={autoComplete}
         required={required}
         minLength={minLength}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={invalid ? true : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

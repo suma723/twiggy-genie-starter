@@ -7,7 +7,7 @@ import {
 } from "@twiggy/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
-import { hashToken } from "./auth/crypto.js";
+import { hashPassword, hashToken } from "./auth/crypto.js";
 
 interface JsonResponse<T = Record<string, unknown>> {
   status: number;
@@ -173,6 +173,40 @@ describe("Module 2: Auth, profile, eval token, isolation, and rate limits", () =
       token: login.body.token,
     });
     expect(afterLogout.status).toBe(401);
+  }, 30_000);
+
+  it("enforces password strength on signup while allowing legacy passwords to log in", async () => {
+    const app = createApp({ pool: getTestPool() });
+    const email = `legacy-password-${runTag}@test.local`;
+    const weakPasswords = ["abcdefgh", "ABCDEFGH", "Abcdefg1", "Abcdefg!"];
+
+    for (const password of weakPasswords) {
+      const rejected = await sendJson(app, "/api/auth/signup", {
+        method: "POST",
+        body: { email, password },
+      });
+      expect(rejected.status).toBe(400);
+    }
+
+    const signup = await sendJson<{ user: { id: string } }>(app, "/api/auth/signup", {
+      method: "POST",
+      body: { email, password: "StrongPassword!123" },
+    });
+    expect(signup.status).toBe(201);
+    trackUser(signup.body.user.id);
+
+    const legacyPassword = "legacy1";
+    await getTestPool().query(
+      "UPDATE users SET password_hash = $2 WHERE id = $1",
+      [signup.body.user.id, await hashPassword(legacyPassword)],
+    );
+
+    const login = await sendJson<{ token: string }>(app, "/api/auth/login", {
+      method: "POST",
+      body: { email, password: legacyPassword },
+    });
+    expect(login.status).toBe(200);
+    expect(login.body.token.length).toBeGreaterThan(20);
   }, 30_000);
 
   it("rejects unknown cities, unknown allergens (never drops), and non-positive/non-integer budgets with 400", async () => {

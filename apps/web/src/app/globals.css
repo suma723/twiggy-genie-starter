@@ -810,6 +810,34 @@ a {
   font-weight: 600;
 }
 
+.password-requirements {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.password-requirement {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.password-requirement > span {
+  width: 1.1rem;
+  color: var(--text-muted);
+  font-weight: 700;
+  text-align: center;
+}
+
+.password-requirement.is-met,
+.password-requirement.is-met > span {
+  color: var(--success);
+}
+
 .suggestion-card {
   border: 1px dashed var(--accent);
   background: var(--accent-soft);
