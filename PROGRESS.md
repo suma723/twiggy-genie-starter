@@ -1,6 +1,6 @@
 # Progress
 
-Current module: 10
+Current module: 11
 
 | # | Module | Status |
 |---|---|---|
@@ -14,7 +14,7 @@ Current module: 10
 | 8 | Evals | DONE |
 | 9 | Memory and tracking | DONE |
 | 10 | Bonus | REVIEW |
-| 11 | Ship | TODO |
+| 11 | Ship | REVIEW |
 
 Status values: TODO, IN PROGRESS, REVIEW, DONE
 
@@ -41,10 +41,17 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
   - Landing theme refinement: visual comparison captured in the local browser for both themes. `pnpm typecheck`, `pnpm build`, and `pnpm test` passed (web 12, db 7, core 21, server 45, evals 5). Commit `68441f9` contains the landing theme and scroll-animation pass.
   - Current password update: server signup schema requires length 8, uppercase, lowercase, number and special character; login schema stays permissive for existing account passwords. Signup form shows a live checklist. `/api/eval/token` is unchanged. Added server coverage rejects weak signup passwords and logs in an existing account using a legacy weak password. Checks passed: typecheck, build, and tests (web 17, db 7, core 21, server 46, evals 5). Commit and push are authorized by the current user request and are pending.
 
+  - **Module 11 (Ship) deliverables completed:**
+    - `README.md`: live web & MCP URLs, test token + MCP client setup, built features, tech stack, local setup & env var names, test/eval commands, Module 8 before/after eval metrics with remaining 6 failures, honest limitations, AI tools (Claude, Antigravity, Codex).
+    - `docs/ARCHITECTURE.md`: Mermaid architecture diagram, repository layout, Postgres data model (migrations `0001`–`0004`), why confirmation ID lives in code (two-layer enforcement), fail-closed guardrails table, ask-or-act policy, and real eval failure (#4 & Jain/gluten-free) + fix.
+    - `docs/WALKTHROUGH.md`: 5–7 minute live demo script and concise Q&A for likely reviewer questions.
+    - Full verification passed (`2026-12-27`): `pnpm.cmd typecheck` exit `0`, `pnpm.cmd build` exit `0` (all packages incl. standalone `apps/web`), `pnpm.cmd test` exit `0` (**24 suites, 96/96 passed** — web 17, db 7, core 21, server 46, evals 5).
+    - Live checks passed (`2026-12-27`): Vercel `/` (`200`), Render `/health` (`200`, `db: "connected"`, `120` restaurants, `3000` dishes, `385ms`), `/api/eval/token` (`200`), signup (`201`), login (`200`), and full `/mcp` order (`initialize` → `tools/list` 8 tools → `search_restaurants` → `add_to_cart` `D0011` → `preview_order` → `place_order`, status `PLACED`, short order `#D6D681C9`).
+
 ### What is left
-- User review of Module 10 (`REVIEW`).
-- Module 11 (`TODO`): README.md and ARCHITECTURE.md (do not write yet).
+- User review of Module 10 and Module 11 (`REVIEW`).
 - Render env vars for Gemini fallback: `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_FALLBACK_MODEL=gemini-3.1-flash-lite`, `GOOGLE_GENERATIVE_AI_API_KEY` (secret), `WEB_ALLOWED_ORIGINS`.
+- Uncommitted site-wide White/Red/Mustard UI pass files remain in the working tree (untouched, not committed in the Module 11 docs commit).
 
 ### How to run
 - `pnpm.cmd typecheck`
