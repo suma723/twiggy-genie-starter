@@ -13,8 +13,8 @@ Current module: 11
 | 7 | Web UI | DONE |
 | 8 | Evals | DONE |
 | 9 | Memory and tracking | DONE |
-| 10 | Bonus | REVIEW |
-| 11 | Ship | REVIEW |
+| 10 | Bonus | DONE |
+| 11 | Ship | DONE |
 
 Status values: TODO, IN PROGRESS, REVIEW, DONE
 
@@ -22,7 +22,7 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
 
 ### What works
 - Modules 1–9 DONE (pushed through `a4fe846`, including "My usual" and SSE live order tracking).
-- Module 10 **REVIEW** (voice support `dbc53ad`, plus portal landing page & polish pass below):
+- Module 10 **DONE** (voice support `dbc53ad`, plus portal landing page & polish pass below):
   - **Step 1 (`8a460f0`):** Session persistence (`twiggy_profile` cache + clear token only on `401` + `pageshow` bfcache handler), real `<form>` login/signup with `name`/`autocomplete`/confirm password/eye toggle/clear errors, Jain-only toggle hiding Veg/Egg/Non-veg without `"or"`, Gemini 429 per-minute retry + daily fallback to `GEMINI_FALLBACK_MODEL=gemini-3.1-flash-lite` (no retry after cart mutations).
   - **Step 2a (`7639904`):** Rotating weather & safe food suggestions on every chat open without LLM calls (`GET /api/suggestions/weather`, `GET /api/suggestions/food`).
   - **Step 2b (`f00e9af`):** `"Use my location"` + Leaflet/OpenStreetMap draggable pin (with attribution), server-side `CITY_BOUNDS` validation (`LOCATION_OUTSIDE_CITY`), saved lat/lng used for ETA.
@@ -37,7 +37,7 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
     5. Portal landing palette (`#21143a`, `#302365`, `#ff6577`, `#ffbd91`, `#fff8ef`, `#d8c9ff`) + `Baloo 2` / `Mukta` fonts applied across all inside pages with readable light and dark mode contrast.
     6. Landing page (`LandingPage.tsx`): visible `"Log in"` button beside `"Sign up"` (hero & footer) and all sections/cards visible immediately (`opacity: 1; visibility: visible`) without scroll events.
     7. Signup email validation (`packages/shared/src/email.ts`, `apps/server/src/auth/email-mx.ts`, `apps/web/src/lib/email.ts`, `apps/web/src/app/signup/page.tsx`): strict format, typo suggestions (e.g. `gmail.con` → `gmail.com` with `"Use this"` button), server MX check rejecting domains with no MX record (`INVALID_EMAIL_DOMAIN`, 400) and failing open on transient DNS lookup failures. `/api/eval/token` is unaffected.
-  - Current UI pass: landing-only warm cream/ink/coral light palette and deep plum/cream/coral dark palette cover the header, hero, portal art, feature cards, How it works, order timeline and footer. Palette overrides are scoped to the landing route; other app pages keep their existing theme. Landing layout and motion are unchanged in this palette refinement.
+  - Current UI pass: the landing page and inside pages share the portal navy-and-pink palette in light and dark themes. Palette tokens and legacy status colors were aligned; layout, copy, routes, animations and functionality remain unchanged.
   - Landing theme refinement: visual comparison captured in the local browser for both themes. `pnpm typecheck`, `pnpm build`, and `pnpm test` passed (web 12, db 7, core 21, server 45, evals 5). Commit `68441f9` contains the landing theme and scroll-animation pass.
   - Current password update: server signup schema requires length 8, uppercase, lowercase, number and special character; login schema stays permissive for existing account passwords. Signup form shows a live checklist. `/api/eval/token` is unchanged. Added server coverage rejects weak signup passwords and logs in an existing account using a legacy weak password. Checks passed: typecheck, build, and tests (web 17, db 7, core 21, server 46, evals 5). Commit and push are authorized by the current user request and are pending.
 
@@ -49,9 +49,8 @@ Status values: TODO, IN PROGRESS, REVIEW, DONE
     - Live checks passed (`2026-12-27`): Vercel `/` (`200`), Render `/health` (`200`, `db: "connected"`, `120` restaurants, `3000` dishes, `385ms`), `/api/eval/token` (`200`), signup (`201`), login (`200`), and full `/mcp` order (`initialize` → `tools/list` 8 tools → `search_restaurants` → `add_to_cart` `D0011` → `preview_order` → `place_order`, status `PLACED`, short order `#D6D681C9`).
 
 ### What is left
-- User review of Module 10 and Module 11 (`REVIEW`).
+- All modules 1–11 are **DONE**.
 - Render env vars for Gemini fallback: `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_FALLBACK_MODEL=gemini-3.1-flash-lite`, `GOOGLE_GENERATIVE_AI_API_KEY` (secret), `WEB_ALLOWED_ORIGINS`.
-- Uncommitted site-wide White/Red/Mustard UI pass files remain in the working tree (untouched, not committed in the Module 11 docs commit).
 
 ### How to run
 - `pnpm.cmd typecheck`

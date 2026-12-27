@@ -13,7 +13,7 @@
 
 ## What It Does
 
-A user can say *"order something spicy under ₹300, no peanuts, I'm vegetarian"* — in English, Hinglish, or Tenglish, by text or voice — either in Twiggy Genie's web app or in an external MCP client (MCP Inspector, Cursor, Claude Desktop).
+A user can say *"order something spicy under ₹300, no peanuts, I'm vegetarian"* — in English, Hinglish, or Tenglish, by text or voice — either in Twiggy Genie's web app or in an external MCP client (MCP Inspector or Cursor).
 
 All safety rules (diet, `food_types`, allergens, dislikes, additive chat exclusions, city scoping, closed restaurants, budget limits, `> ₹2,000` extra confirmation, single-use confirmation IDs, and prompt-injection isolation) live in server code (`packages/core`), never only in the prompt.
 
@@ -80,7 +80,7 @@ npx @modelcontextprotocol/inspector
 - **Header:** `Authorization: Bearer <your-bearer-token>`
 - Click **Connect**, then **List Tools** to verify the 8 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
 
-### 3. Connect with Cursor / Claude Desktop (Remote HTTP config)
+### 3. Connect with Cursor (Remote HTTP config)
 ```json
 {
   "mcpServers": {
