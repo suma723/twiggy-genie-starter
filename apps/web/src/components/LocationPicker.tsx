@@ -15,8 +15,8 @@ interface LocationPickerProps {
 const PIN_ICON = L.divIcon({
   className: "twiggy-map-pin",
   html: `<svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <path d="M14 1C6.82 1 1 6.82 1 14c0 9.75 13 21 13 21s13-11.25 13-21C27 6.82 21.18 1 14 1z" fill="#C62828" stroke="#FFFDF7" stroke-width="2"/>
-    <circle cx="14" cy="14" r="5" fill="#F2B705"/>
+    <path d="M14 1C6.82 1 1 6.82 1 14c0 9.75 13 21 13 21s13-11.25 13-21C27 6.82 21.18 1 14 1z" fill="#302365" stroke="#fff8ef" stroke-width="2"/>
+    <circle cx="14" cy="14" r="5" fill="#ff6577"/>
   </svg>`,
   iconSize: [28, 36],
   iconAnchor: [14, 35],
